@@ -1,0 +1,255 @@
+<p align="center">
+  <img src="docs/assets/banner.png" alt="IIC-OSIC-MCP：让 AI 智能体用开源 EDA 端到端地设计芯片" width="100%">
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <b>简体中文</b>
+</p>
+
+<p align="center">
+  <a href="https://auroraldiffraction.github.io/projects/iic-osic-mcp/page-zh.html"><b>项目主页</b></a> ·
+  <a href="#quick-install">快速安装</a> ·
+  <a href="#other-ai-tools">接入其他 AI 工具</a> ·
+  <a href="#examples">示例</a>
+</p>
+
+# IIC-OSIC-MCP
+
+一个 MCP 服务器和一组智能体技能（agent skills），把 AI 助手直接连接到
+[IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) 容器（这是由奥地利林茨大学 JKU 集成电路研究所
+维护的现成 Docker 镜像，把开源芯片设计工具和开源 PDK 打包在一起，让整套芯片设计工具链在 Windows、macOS
+或 Linux 上从一个容器里运行，自带 VNC 桌面，并把你的设计文件夹挂载进容器）。连接之后，智能体就能用开源工具和
+开源 PDK 完成 **智能体驱动的、全流程的模拟、数字和混合信号芯片设计**：
+
+- **PDK：** SkyWater **sky130A**、GlobalFoundries **gf180mcuD**、IHP **ihp-sg13g2** 和
+  **ihp-sg13cmos5l**、ICsprout **ics55**（仅数字）、ASAP7（预测性工艺）
+- **模拟 / 全定制：** xschem、ngspice、Xyce、Qucs-S、magic、KLayout、netgen、OpenVAF
+- **数字：** Icarus Verilog、Verilator、cocotb、Yosys、LibreLane/OpenROAD、OpenSTA
+
+智能体可以确定器件尺寸并仿真电路，编写 RTL 和测试平台，把设计从 RTL 实现到 GDS，完成单元版图并验证
+（DRC、LVS、PEX），做后仿真，查看曲线和版图，并撰写结果报告，全部在你自己的容器里进行。任何通过 stdio 支持
+[Model Context Protocol](https://modelcontextprotocol.io)（MCP）的 AI 工具都可以使用它。
+
+```
+AI 助手 / 编程智能体（任意 MCP 客户端）
+   │  MCP: environment · run_command · start_job · job_status · stop_job
+   │       write_file · read_file · view_image · launch_gui · screenshot
+   ▼
+server/iic_osic_mcp.py   stdio，仅用 Python 标准库；只执行 docker ps / inspect / exec
+   ▼
+IIC-OSIC-TOOLS 容器   /foss/designs = 你的设计文件夹   /foss/pdks = 开源 PDK
+```
+
+<a id="quick-install"></a>
+## 快速安装
+
+一行命令。安装程序会检查 Python 和 Docker（如果没有 Docker，会提供运行 IIC-OSIC-TOOLS 官方的依赖安装程序），
+拉取并启动容器，向它找到的受支持 AI 客户端注册 MCP 服务器，打包并安装技能，最后运行自检。
+
+**Linux / macOS**
+```bash
+curl -fsSL https://raw.githubusercontent.com/AuroralDiffraction/IIC-OSIC-MCP/main/install/install.sh | bash
+```
+**Windows（PowerShell）**
+```powershell
+irm https://raw.githubusercontent.com/AuroralDiffraction/IIC-OSIC-MCP/main/install/install.ps1 | iex
+```
+
+**分步安装**（会询问镜像版本、设计文件夹、端口、默认 PDK、VNC 密码、要注册的客户端、技能和示例工具包）：
+```bash
+curl -fsSL https://raw.githubusercontent.com/AuroralDiffraction/IIC-OSIC-MCP/main/install/install.sh | bash -s -- --interactive
+```
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/AuroralDiffraction/IIC-OSIC-MCP/main/install/install.ps1))) -Interactive
+```
+
+在克隆的仓库里效果相同：`python install/setup.py [--interactive]`。常用选项（放在 `bash -s --` 之后，或在
+PowerShell 中通过 `-SetupArgs` 传入）：
+
+| 选项 | 作用 |
+|---|---|
+| `--dry-run` | 显示每一步，但不做任何改动 |
+| `--pdk sky130A` | 容器和服务器的默认 PDK（`IIC_PDK`） |
+| `--tag 2026.11` | 固定镜像版本（默认 `latest`） |
+| `--designs PATH` | 主机上的设计文件夹（默认 `~/eda/designs`） |
+| `--web-port 8080`、`--vnc-port 0` | 更改或关闭 noVNC / VNC 端口 |
+| `--client desktop\|code\|all\|none` | 安装程序自动注册的客户端（Claude Desktop、Claude Code）；使用其他工具时选 `none` |
+| `--no-container`、`--no-mcp`、`--no-skills` | 跳过某个阶段（例如你已经在运行容器） |
+| `--deploy-kits` | 把模拟和数字示例工具包复制进容器 |
+| `--engine podman` | 用 Podman 代替 Docker |
+| `--print-config` | 输出可直接粘贴的其他 AI 工具 MCP 配置，路径已填好 |
+
+安装完成后重启你的 AI 工具，让它启动 MCP 服务器。
+
+系统要求：Docker Desktop / Docker Engine 或 Podman，镜像约需 20 GB 磁盘空间，主机上有 Python 3.8+
+（无需额外的包）。
+
+<a id="other-ai-tools"></a>
+## 接入其他 AI 工具
+
+安装程序会自动修改 Claude Desktop 和 Claude Code 的配置。其他 MCP 客户端都只需要同样三项信息：
+**command** 是一个 Python 3.8+ 解释器，**args** 是 `iic_osic_mcp.py` 的路径，以及可选的 **env** 环境变量。
+先只安装容器和服务器、不注册任何客户端，再输出填好真实路径的配置：
+
+```bash
+python install/setup.py --client none          # 容器 + 服务器副本（+ 技能），不修改客户端配置
+python install/setup.py --print-config         # 输出下列工具的配置
+```
+
+服务器会被复制到 `~/.iic-osic-mcp/server/iic_osic_mcp.py`（Windows：
+`%USERPROFILE%\.iic-osic-mcp\server\iic_osic_mcp.py`）。在 Windows 上，请使用真实 `python.exe` 的完整路径
+（用 `where python` 查看；不要用 Microsoft Store 的占位程序），路径中使用正斜杠或转义的反斜杠。
+如果 AI 工具启动时 PATH 里没有 Docker，把 `IIC_DOCKER` 设为 `docker` 的完整路径即可。
+
+**通用 `mcpServers` JSON**：Cursor（`~/.cursor/mcp.json` 或 `.cursor/mcp.json`）、Windsurf
+（`~/.codeium/windsurf/mcp_config.json`）、Gemini CLI（`~/.gemini/settings.json` 或
+`.gemini/settings.json`）、Cline、Claude Desktop 以及大多数其他客户端：
+```json
+{
+  "mcpServers": {
+    "iic-osic-tools": {
+      "command": "python3",
+      "args": ["/home/<you>/.iic-osic-mcp/server/iic_osic_mcp.py"],
+      "env": { "IIC_PDK": "sky130A" }
+    }
+  }
+}
+```
+
+**VS Code**（GitHub Copilot 智能体模式；`.vscode/mcp.json` 或用户级 `mcp.json`）使用带 `type` 的 `servers` 对象：
+```json
+{
+  "servers": {
+    "iic-osic-tools": {
+      "type": "stdio",
+      "command": "python3",
+      "args": ["/home/<you>/.iic-osic-mcp/server/iic_osic_mcp.py"],
+      "env": { "IIC_PDK": "sky130A" }
+    }
+  }
+}
+```
+
+**OpenAI Codex**（CLI、IDE 扩展；`~/.codex/config.toml`）：
+```toml
+[mcp_servers.iic-osic-tools]
+command = "python3"
+args = ["/home/<you>/.iic-osic-mcp/server/iic_osic_mcp.py"]
+
+[mcp_servers.iic-osic-tools.env]
+IIC_PDK = "sky130A"
+```
+或者 `codex mcp add iic-osic-tools --env IIC_PDK=sky130A -- python3 ~/.iic-osic-mcp/server/iic_osic_mcp.py`。
+
+**Claude Code**：`claude mcp add --scope user iic-osic-tools -- python3 ~/.iic-osic-mcp/server/iic_osic_mcp.py`，
+或者把本仓库作为插件安装（MCP 服务器 + 技能；需要 PATH 中有 `python3`）：
+`/plugin marketplace add AuroralDiffraction/IIC-OSIC-MCP`，然后 `/plugin install iic-osic-mcp@iic-osic-mcp`。
+
+其他任何客户端：用上面的命令和参数添加一个 stdio 服务器即可。不借助任何 AI 工具也可以检查连接：
+`python ~/.iic-osic-mcp/server/iic_osic_mcp.py --check`。
+
+### 给智能体加上技能
+技能是普通的 Markdown 说明加上参考文件和脚本（`skills/<name>/SKILL.md` + `references/`），采用 Agent Skills
+文件夹格式：
+- 能加载技能文件夹的工具（Claude Code 的 `~/.claude/skills/`，以及其他支持该格式的工具）：安装程序会为
+  Claude Code 复制好；其他工具请把 `skills/*` 复制到该工具的技能文件夹。
+- 支持上传技能的应用（例如 claude.ai / Claude Desktop 的 Settings → Capabilities → Skills）：上传
+  `dist/iic-osic-tools.skill`、`dist/iic-osic-analog-flow.skill` 和 `dist/iic-osic-digital-flow.skill`
+  （由安装程序或 `python install/package_skill.py` 生成的 zip 文件）。
+- 不支持技能的工具：在项目规则或自定义指令（`AGENTS.md`、`.cursor/rules`、`GEMINI.md`、Copilot 指令等）中
+  指向 `skills/iic-osic-tools/SKILL.md`，或者粘贴它的前两节。服务器在连接时也会向每个客户端发送简短的使用说明，
+  而且工具描述本身就很清楚，所以没有技能也能用，只是对已知的坑了解得少一些。
+
+## 使用
+
+例如可以这样问你的 AI 助手：
+- “检查 IIC-OSIC-TOOLS 环境并列出所有 PDK。”
+- “用 Verilog 写一个 8 位 SPI 从机，用 cocotb 验证，再用 LibreLane 在 gf180mcuD 上实现，报告面积、时序裕量和
+  DRC/LVS 结果。”
+- “在 ihp-sg13g2 上仿真一个五管 OTA 的各个工艺角，并画出增益曲线。”
+- “在 sky130A 上设计一个套筒式全差分 OTA 并完成到后仿真”，或者“设计一个 UART，在 sky130A 上以 100 MHz 实现”
+  （即下面的示例）。
+
+每个项目都放在 `/foss/designs/<project>`（即你的设计文件夹）中，并附有记录复现命令的 README。
+
+## MCP 服务器
+
+| 工具 | 用途 |
+|---|---|
+| `environment` | 容器、镜像版本、当前及已安装的 PDK、工具、核数、显示模式、已有项目 |
+| `run_command` | 在容器中运行 bash（登录 shell），可选 `pdk=` 切换 PDK；输出截断为 30 kB |
+| `start_job` / `job_status` / `stop_job` | 后台运行长任务（LibreLane、工艺角、蒙特卡洛、后仿真）并记录日志 |
+| `write_file` / `read_file` | 写入和读取文本文件（可按行范围读取） |
+| `view_image` | 从容器返回 PNG/JPEG/SVG 图像（曲线、版图渲染、LibreLane 的 `final/render`） |
+| `launch_gui` / `screenshot` | 在 VNC 桌面或无头 Xvfb 上显示 xschem、KLayout、magic、GTKWave |
+
+通过环境变量配置（`IIC_CONTAINER`、`IIC_PDK`、`IIC_DOCKER`、`IIC_WORKDIR`、`IIC_DISPLAY` 等），详见
+[`skills/iic-osic-tools/references/container-and-mcp.md`](skills/iic-osic-tools/references/container-and-mcp.md)。
+
+安全性：在主机上，服务器只会执行 `docker ps`、`docker inspect`，以及对唯一匹配的容器执行 `docker exec`。智能体
+永远不需要、也不应该输入 VNC 密码。
+
+## 技能
+
+| 技能 | 内容 |
+|---|---|
+| [`iic-osic-tools`](skills/iic-osic-tools/SKILL.md) | 通用技能：MCP 工具的用法、PDK 选择以及各 PDK 的模型引用方式（在 2026.11 上测试过）、模拟和数字流程要点、LibreLane、混合信号集成、故障排查 |
+| [`iic-osic-analog-flow`](skills/iic-osic-analog-flow/SKILL.md) | **模拟流程示例**：sky130A 上的运放和 OTA，从 gm/Id 尺寸设计到 RC 寄生提取后的验证和 IEEE 报告，附经过调试的工具包脚本（设计、仿真套件、原理图生成、带布线器的版图生成、诊断、报告模板） |
+| [`iic-osic-digital-flow`](skills/iic-osic-digital-flow/SKILL.md) | **数字流程示例**：在 sky130A 上用 LibreLane 把 Verilog RTL 实现为通过签核的 GDS，附经过调试的工具包脚本（lint + 自检仿真、门级仿真、配置模板、时序诊断、多工艺角时序收敛、版图渲染、VCD 波形图、报告模板） |
+
+<a id="examples"></a>
+## 示例流程
+
+示例技能及其报告工具都作为完整示例收录在仓库中。每个设计都由 AI 智能体走完整个流程，并写成一份 IEEE 格式的报告。
+
+### 数字：UART 控制器，从 RTL 到 GDS
+
+<img src="docs/examples/uart/uart_layout.jpg" align="right" width="230" alt="UART 版图">
+
+一个带 16 位波特率分频器、16 级 FIFO、可配置校验位和停止位的 UART，用 LibreLane 在 sky130A 上以 100 MHz
+实现，共七次流程迭代：213.1 × 223.9 µm，2140 个单元，在全部九个签核工艺角下建立时间裕量 +1.149 ns、保持时间
+裕量 +0.111 ns，没有转换时间/负载电容/扇出违例，DRC/LVS/XOR/天线检查全部通过，RTL 和布线后门级网表都通过
+152/152 项检查。包括逐次时序收敛过程的详细说明：[`docs/examples/uart/`](docs/examples/uart/README.md)；报告：
+[`uart_report.pdf`](docs/examples/uart/uart_report.pdf)。
+
+<br clear="right">
+
+### 模拟：从 gm/Id 尺寸设计到后仿真的 OTA
+
+**带共模反馈的套筒式共源共栅全差分 OTA**（27 个器件，sky130A）：每个阶段、背后的 MCP 调用以及设计如何收敛，见
+[`docs/examples/telescopic-ota/`](docs/examples/telescopic-ota/README.md)；
+报告：[`tele_ota_report.pdf`](docs/examples/telescopic-ota/tele_ota_report.pdf)。
+
+| | 原理图 | RC 寄生提取后 |
+|---|---|---|
+| 直流增益 A0 | 82.8 dB | 82.9 dB |
+| 增益带宽积（每端 2 pF） | 87.0 MHz | 84.9 MHz |
+| 相位裕度 | 80.7° | 80.2° |
+| 功耗 | 342 µW | 338 µW |
+| 失调 σ（200 次蒙特卡洛） | 1.16 mV | 1.18 mV |
+| 验证 | 45 个 PVT 工艺角、共模反馈环路增益 | DRC 0、LVS 一致、45 个工艺角、蒙特卡洛 |
+
+**单端折叠式共源共栅运放**（20 个器件，sky130A）：
+[`docs/examples/folded-cascode-opamp/`](docs/examples/folded-cascode-opamp/README.md)；
+报告：[`fc_opamp_report.pdf`](docs/examples/folded-cascode-opamp/fc_opamp_report.pdf)。
+原理图 → RC 提取后：A0 76.1 → 76.1 dB，GBW 49.4 → 48.6 MHz，PM 72.8° → 71.6°，功耗约 390 µW，DRC 0，LVS 一致。
+
+（示例的详细说明和报告为英文。）
+
+## 仓库结构
+```
+server/iic_osic_mcp.py         MCP 服务器
+install/                       install.sh、install.ps1（一行安装）、setup.py（快速 / --interactive /
+                               --print-config）、package_skill.py、deploy_kit.py
+skills/iic-osic-tools/         通用技能（+ 参考：容器、PDK、模拟、数字、故障排查）
+skills/iic-osic-analog-flow/   模拟流程示例（工具包、报告模板、参考设计）
+skills/iic-osic-digital-flow/  数字流程示例（工具包、报告模板、UART 参考设计）
+docs/examples/                 uart/、telescopic-ota/、folded-cascode-opamp/：详细说明和报告
+docs/assets/                   README 横幅（make_banner.py 用 UART 版图渲染生成）
+.claude-plugin/, .mcp.json     Claude Code 插件和插件市场清单
+```
+
+## 许可
+本仓库采用 MIT 许可（`LICENSE`）。IIC-OSIC-TOOLS 采用 Apache-2.0 许可（JKU 林茨）。本仓库不重新分发它：安装程序会拉取
+官方发布的镜像，并可以运行官方安装程序。sky130、gf180mcu 和 IHP 的 PDK 采用 Apache-2.0 许可；ics55 仅限教育和科研
+流片；asap7 是预测性工艺。详情（包括镜像内各工具的许可）见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。

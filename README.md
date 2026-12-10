@@ -2,6 +2,17 @@
   <img src="docs/assets/banner.png" alt="IIC-OSIC-MCP: AI agents that design chips with open-source EDA, end to end" width="100%">
 </p>
 
+<p align="center">
+  <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
+  <a href="https://auroraldiffraction.github.io/projects/iic-osic-mcp/page.html"><b>Landing page</b></a> ·
+  <a href="#quick-install">Quick install</a> ·
+  <a href="#connecting-other-ai-tools">Other AI tools</a> ·
+  <a href="#example-workflows">Examples</a>
+</p>
+
 # IIC-OSIC-MCP
 
 An MCP server and agent skills that connect an AI assistant directly to the
