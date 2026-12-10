@@ -1,0 +1,126 @@
+% Fully differential telescopic OTA with CMFB and bias network (CircuiTikZ)
+\begin{circuitikz}[scale=0.74, transform shape, font=\small]
+\ctikzset{tripoles/mos style/arrows, transistors/arrow pos=end}
+\tikzset{lbl/.style={font=\footnotesize}, net/.style={font=\footnotesize\itshape, inner sep=1pt}}
+\def\XL{6.2}\def\XR{12.6}\def\XC{9.4}
+% ---------------- rails
+\draw (-9.2,12) -- (27.6,12) node[right]{$V_{DD}$};
+\draw (-9.2,0) -- (27.6,0) node[right]{$V_{SS}$};
+% ================= CORE =================
+% PMOS current sources: fixed part (A, gate Vbp) and CMFB part (B, gate Vcmfb)
+\node[pmos, anchor=S] (M7A) at (\XL,12) {};
+\node[pmos, anchor=S] (M7B) at (\XL-2.0,12) {};
+\node[pmos, xscale=-1, anchor=S] (M8A) at (\XR,12) {};
+\node[pmos, xscale=-1, anchor=S] (M8B) at (\XR+2.0,12) {};
+\draw (M7A.D) -- ++(0,-0.5) coordinate (ya);
+\draw (M8A.D) -- ++(0,-0.5) coordinate (yb);
+\draw (M7B.D) |- (ya); \draw (M8B.D) |- (yb);
+\fill (ya) circle (1.5pt) node[net, above right=1pt]{ya};
+\fill (yb) circle (1.5pt) node[net, above left=1pt]{yb};
+\node[pmos, anchor=S] (M5) at (ya) {};
+\node[pmos, xscale=-1, anchor=S] (M6) at (yb) {};
+\draw (M5.D) -- ++(0,-0.6) coordinate (on);
+\draw (M6.D) -- ++(0,-0.6) coordinate (op);
+\node[nmos, anchor=D] (M3) at (on) {};
+\node[nmos, xscale=-1, anchor=D] (M4) at (op) {};
+\draw (M3.S) -- ++(0,-0.4) coordinate (xa);
+\draw (M4.S) -- ++(0,-0.4) coordinate (xb);
+\fill (xa) circle (1.5pt) node[net, right=2pt]{xa};
+\fill (xb) circle (1.5pt) node[net, left=2pt]{xb};
+\node[nmos, anchor=D] (M1) at (xa) {};
+\node[nmos, xscale=-1, anchor=D] (M2) at (xb) {};
+\draw (M1.S) -- ++(0,-0.35) coordinate (t1);
+\draw (M2.S) -- ++(0,-0.35) coordinate (t2);
+\draw (t1) -- (t2);
+\coordinate (tl) at (\XC, 0 |- t1);
+\fill (tl) circle (1.5pt) node[net, above]{tail};
+\node[nmos, anchor=D] (M0) at (tl) {};
+\draw (M0.S) -- (M0.S |- 0,0);
+% gate nets
+\foreach \m/\v in {M7A/V_{bp}, M7B/V_{cmfb}, M5/V_{bpc}, M3/V_{bnc}} {\draw (\m.G) -- ++(-0.3,0) node[net, left]{$\v$};}
+\foreach \m/\v in {M8A/V_{bp}, M8B/V_{cmfb}, M6/V_{bpc}, M4/V_{bnc}} {\draw (\m.G) -- ++(0.3,0) node[net, right]{$\v$};}
+\draw (M1.G) -- ++(-0.3,0) node[ocirc]{} node[left]{$V_{IN+}$};
+\draw (M2.G) -- ++(0.3,0) node[ocirc]{} node[right]{$V_{IN-}$};
+\draw (M0.G) -- ++(-0.3,0) node[net, left]{$V_{bn}$};
+% device names
+\foreach \m/\t in {M7A/M_{7A}, M7B/M_{7B}, M5/M_5, M3/M_3, M1/M_1, M0/M_0} {\node[lbl, anchor=south east] at ($(\m.G)+(0.25,0.18)$) {$\t$};}
+\foreach \m/\t in {M8A/M_{8A}, M8B/M_{8B}, M6/M_6, M4/M_4, M2/M_2} {\node[lbl, anchor=south west] at ($(\m.G)+(-0.25,0.18)$) {$\t$};}
+% outputs (crossed: inp drives outn) and loads
+\fill (on) circle (1.5pt); \fill (op) circle (1.5pt);
+\draw (on) -- (\XC-0.9, 0 |- on) node[ocirc]{} node[below=2pt]{$V_{OUTN}$};
+\draw (op) -- (\XC+0.9, 0 |- op) node[ocirc]{} node[below=2pt]{$V_{OUTP}$};
+\node[font=\footnotesize, align=center] at (\XC, 0 |- ya) {$C_L=\SI{2}{pF}$\\ per output};
+% ================= CMFB =================
+\def\XA{19.0}
+\node[nmos, anchor=D] (MC1) at (\XA,6.6) {};
+\node[nmos, xscale=-1, anchor=D] (MC2) at (\XA+2.0,6.6) {};
+\node[nmos, anchor=D] (MC4) at (\XA+4.6,6.6) {};
+\node[nmos, xscale=-1, anchor=D] (MC3) at (\XA+6.6,6.6) {};
+\draw (MC1.S) -- ++(0,-0.35) coordinate (ca1); \draw (MC2.S) -- ++(0,-0.35) coordinate (ca2); \draw (ca1) -- (ca2);
+\draw (MC4.S) -- ++(0,-0.35) coordinate (cb1); \draw (MC3.S) -- ++(0,-0.35) coordinate (cb2); \draw (cb1) -- (cb2);
+\coordinate (cta) at (\XA+1.0, 0 |- ca1); \coordinate (ctb) at (\XA+5.6, 0 |- cb1);
+\fill (cta) circle (1.5pt) node[net, above]{cta}; \fill (ctb) circle (1.5pt) node[net, above]{ctb};
+\node[nmos, anchor=D] (MC0A) at (cta) {}; \node[nmos, anchor=D] (MC0B) at (ctb) {};
+\draw (MC0A.S) -- (MC0A.S |- 0,0); \draw (MC0B.S) -- (MC0B.S |- 0,0);
+\draw (MC0A.G) -- ++(-0.3,0) node[net, left]{$V_{bn}$};
+\draw (MC0B.G) -- ++(-0.3,0) node[net, left]{$V_{bn}$};
+\draw (MC1.G) -- ++(-0.3,0) node[net, left]{$V_{OUTP}$};
+\draw (MC3.G) -- ++(0.3,0) node[net, right]{$V_{OUTN}$};
+\draw (MC2.G) -- (MC4.G) node[midway, net, below=2pt]{$V_{OCM}$};
+\fill ($(MC2.G)!0.5!(MC4.G)$) circle (1.5pt);
+% diodes
+\node[pmos, anchor=S] (MCD1) at (\XA,12) {};
+\node[pmos, xscale=-1, anchor=S] (MCD2) at (\XA+3.3,12) {};
+\draw (MCD1.D) -- ++(0,-0.3) coordinate (cmd);
+\draw (cmd) -- (MC1.D);
+\draw (MCD1.G) -- ++(-0.3,0) coordinate (g1) -- (g1 |- cmd) -- (cmd);
+\fill (cmd) circle (1.5pt) node[net, right=2pt]{cmd};
+\draw (MC3.D) -- ++(0,0.5) node[net, above]{cmd};
+\draw (MCD2.D) -- ++(0,-1.2) coordinate (vcm);
+\draw (MCD2.G) -- ++(0.3,0) coordinate (g2) -- (g2 |- vcm) -- (vcm);
+\draw (MC2.D) |- (vcm) -| (MC4.D);
+\fill (vcm) circle (1.5pt) node[net, below=2pt]{$V_{cmfb}$};
+\node[lbl, anchor=south east] at ($(MCD1.G)+(0.25,0.18)$) {$M_{CD1}$};
+\node[lbl, anchor=south west] at ($(MCD2.G)+(-0.25,0.18)$) {$M_{CD2}$};
+\foreach \m/\t in {MC1/M_{C1}, MC0A/M_{C0A}, MC0B/M_{C0B}} {\node[lbl, anchor=south east] at ($(\m.G)+(0.25,0.18)$) {$\t$};}
+\node[lbl, anchor=south west] at ($(MC3.G)+(-0.25,0.18)$) {$M_{C3}$};
+\node[lbl, anchor=east] at ($(MC2.S)+(-0.08,0.45)$) {$M_{C2}$};
+\node[lbl, anchor=west] at ($(MC4.S)+(0.08,0.45)$) {$M_{C4}$};
+% ================= BIAS =================
+\draw (-8.3,12) to[I, l_=$I_{REF}$, i>^=\SI{10}{\micro\ampere}] (-8.3,4.0) coordinate (ib);
+\node[nmos, anchor=D] (MB1) at (ib) {}; \node[lbl, right] at (MB1.east) {$M_{B1}$};
+\draw (MB1.S) -- (MB1.S |- 0,0);
+\draw (MB1.G) -- ++(-0.3,0) coordinate (gb1) |- (ib); \fill (ib) circle (1.5pt);
+\node[net, above right] at (ib) {$V_{bn}$ (ibias)};
+\node[pmos, anchor=S] (MB3) at (-5.4,12) {}; \node[lbl, right] at (MB3.east) {$M_{B3}$};
+\draw (MB3.D) -- ++(0,-1.0) coordinate (vbp);
+\node[nmos, anchor=D] (MB2) at (vbp) {}; \node[lbl, right] at (MB2.east) {$M_{B2}$};
+\draw (MB2.S) -- (MB2.S |- 0,0);
+\draw (MB2.G) -- ++(-0.35,0) node[net, left]{$V_{bn}$};
+\draw (MB3.G) -- ++(-0.4,0) coordinate (g3) -- (g3 |- vbp) -- (vbp); \fill (vbp) circle (1.5pt);
+\node[net, right=3pt] at (vbp) {$V_{bp}$};
+\node[pmos, anchor=S] (MB5) at (-2.6,12) {}; \node[lbl, right] at (MB5.east) {$M_{B5}$};
+\draw (MB5.D) -- ++(0,-1.0) coordinate (vbpc);
+\node[nmos, anchor=D] (MB4) at (vbpc) {}; \node[lbl, right] at (MB4.east) {$M_{B4}$};
+\draw (MB4.S) -- (MB4.S |- 0,0);
+\draw (MB4.G) -- ++(-0.35,0) node[net, left]{$V_{bn}$};
+\draw (MB5.G) -- ++(-0.4,0) coordinate (g5) -- (g5 |- vbpc) -- (vbpc); \fill (vbpc) circle (1.5pt);
+\node[net, right=3pt] at (vbpc) {$V_{bpc}$};
+\node[pmos, anchor=S] (MB6) at (0.4,12) {}; \node[lbl, right] at (MB6.east) {$M_{B6}$};
+\draw (MB6.G) -- ++(-0.35,0) node[net, left]{$V_{bp}$};
+\draw (MB6.D) -- ++(0,-0.6) coordinate (vbnc);
+\node[nmos, anchor=D] (MB7) at (vbnc) {}; \node[lbl, right] at (MB7.east) {$M_{B7}$};
+\draw (MB7.S) -- ++(0,-0.4) coordinate (nb7);
+\node[nmos, anchor=D] (MB8) at (nb7) {}; \node[lbl, right] at (MB8.east) {$M_{B8}$};
+\draw (MB8.S) -- (MB8.S |- 0,0);
+\draw (MB7.G) -- ++(-0.4,0) coordinate (g7) -- (g7 |- vbnc) -- (vbnc); \fill (vbnc) circle (1.5pt);
+\draw (MB8.G) -- ++(-0.4,0) coordinate (g8) -- (g8 |- nb7) -- (nb7); \fill (nb7) circle (1.5pt);
+\node[net, right=3pt] at (vbnc) {$V_{bnc}$};
+% grouping boxes
+\draw[densely dashed, gray] (-9.0,0.25) rectangle (2.0,11.75);
+\node[gray, font=\footnotesize, anchor=south west] at (-9.0,0.28) {bias network};
+\draw[densely dashed, gray] (2.3,0.25) rectangle (17.2,11.75);
+\node[gray, font=\footnotesize, anchor=south east] at (17.2,0.28) {telescopic core};
+\draw[densely dashed, gray] (17.4,0.25) rectangle (27.4,11.75);
+\node[gray, font=\footnotesize, anchor=south east] at (27.4,0.28) {CMFB ($M_{C1}$--$M_{C4}$: LVT)};
+\end{circuitikz}

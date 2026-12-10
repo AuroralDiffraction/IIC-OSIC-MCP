@@ -1,0 +1,268 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage[per-mode=symbol]{siunitx}
+\usepackage[siunitx, americanvoltages]{circuitikz}
+\usetikzlibrary{calc}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\sisetup{range-phrase=--, range-units=single}
+\newcommand{\dB}{\,dB}
+
+\begin{document}
+
+\title{A Fully Differential Telescopic-Cascode OTA with Continuous-Time Common-Mode Feedback in SKY130: Design, Layout and Post-Layout Verification with an Open-Source Flow}
+
+\author{\IEEEauthorblockN{AuroralDiffraction}}
+
+\maketitle
+
+\begin{abstract}
+This report presents a fully differential telescopic-cascode operational transconductance amplifier (OTA) with a continuous-time common-mode feedback (CMFB) loop and an on-chip bias network, designed in the SkyWater SKY130 process at \SI{1.8}{V}. The whole flow runs on open-source tools (xschem, ngspice, magic, netgen) inside the IIC-OSIC-TOOLS container. Devices were sized with the $g_m/I_D$ method; the gain was then raised by a channel-length search that also checked two extreme corners and the CMFB loop for every candidate. Two choices made the \SI{1.8}{V} stack work across corners: low-$V_T$ CMFB sense pairs, and an NMOS cascode bias made of two stacked moderate-inversion diodes that tracks the cascode $V_{GS}$ over temperature. With \SI{2}{pF} on each output, the RC-extracted layout ($<<area>>$\,\si{\micro\meter}) achieves <<post_A0>>\,dB DC gain, <<post_GBW>>\,MHz unity-gain bandwidth and <<post_PM>>$^\circ$ phase margin at \SI{<<post_P>>}{\micro\watt}. The CMFB loop has <<cm_T0>>\,dB of loop gain and <<cm_PM>>$^\circ$ phase margin. Across 45 process, voltage and temperature corners the extracted circuit keeps at least <<postc_A0min>>\,dB of gain and <<postc_PMmin>>$^\circ$ of phase margin. A 200-run Monte Carlo of the extracted netlist gives an offset of $\sigma=\SI{<<postmc_vos_sd>>}{mV}$ and a median CMRR of <<postmc_cmrr_med>>\,dB. Extraction exposed a supply IR drop under the tail transistor that shifted the output common mode; more parallel supply connections reduced it.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Telescopic cascode, fully differential OTA, common-mode feedback, $g_m/I_D$ design, SKY130, open-source EDA, layout, parasitic extraction.
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Introduction}
+Among single-stage OTAs, the telescopic cascode has the best power efficiency, the lowest noise and the highest speed for a given current, because all of its current flows through one branch per side and its only non-dominant poles sit at the cascode sources \cite{razavi,johns_martin}. Its price is headroom: five transistors are stacked between the rails, so output swing and input common-mode range are small. A fully differential implementation recovers part of the swing, rejects common-mode disturbances, and avoids the mirror pole of a single-ended version, but needs a CMFB loop to set the output common mode \cite{banu1988}.
+
+At \SI{1.8}{V} in SKY130, where the regular-$V_T$ PMOS threshold is about \SI{1}{V}, the headroom budget dominates every design decision. This report documents the design end to end in the IIC-OSIC-TOOLS environment \cite{iicosic} with the open SKY130 PDK \cite{sky130}, xschem \cite{xschem}, ngspice \cite{ngspice}, magic \cite{magic} and netgen \cite{netgen}. The contributions are:
+\begin{itemize}
+\item a fully differential telescopic OTA with a two-pair CMFB and a bias network fed by one \SI{10}{\micro\ampere} reference;
+\item an exact CMFB loop-gain analysis by double injection \cite{middlebrook1975}, and differential testbenches built around a DC servo;
+\item a gain optimization that screens candidates at extreme corners, and a bias change that improved the worst corner more than any length change;
+\item a scripted, DRC- and LVS-clean layout with RC-extracted verification across PVT and mismatch, including a supply-routing issue found by extraction.
+\end{itemize}
+
+% =====================================================================
+\section{Circuit Design}
+
+\subsection{Specifications}
+Table~\ref{tab:spec} lists the targets fixed before the design (load \SI{2}{pF} per output, $V_{DD}=\SI{1.8}{V}$, $I_{REF}=\SI{10}{\micro\ampere}$) and the achieved performance. The input common mode is $V_{ICM}=\SI{<<vicm>>}{V}$ and the output common mode $V_{OCM}=V_{DD}/2+\SI{0.1}{V}=\SI{<<vocm>>}{V}$.
+
+\begin{table}[t]
+\centering
+\caption{Specifications and achieved performance (tt, \SI{27}{\celsius}, \SI{1.8}{V})}
+\label{tab:spec}
+\footnotesize
+\setlength{\tabcolsep}{2.2pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Parameter & Target & Schematic & Post-layout (RC)\\
+\midrule
+DC gain $A_0$ & $\geq 80$\dB & <<pre_A0>>\dB & <<post_A0>>\dB \\
+Unity-gain bandwidth & $\geq 70$\,MHz & <<pre_GBW>>\,MHz & <<post_GBW>>\,MHz \\
+Phase margin & $\geq 65^\circ$ & $<<pre_PM>>^\circ$ & $<<post_PM>>^\circ$ \\
+Power (incl.\ $I_{REF}$) & $\approx\SI{400}{\micro\watt}$ & \SI{<<pre_P>>}{\micro\watt} & \SI{<<post_P>>}{\micro\watt} \\
+CMFB loop: $T_0$ / $f_u$ / PM & -- & \multicolumn{2}{c}{<<cm_T0>>\dB / <<cm_UGB>>\,MHz / $<<cm_PM>>^\circ$ (sch.)} \\
+CM step (\SI{50}{mV}): 1\,\% settling & -- & <<pre_cmts>>\,ns & <<post_cmts>>\,ns \\
+Slew rate (differential) & -- & <<pre_SR>>\,V/\si{\micro\second} & <<post_SR>>\,V/\si{\micro\second} \\
+0.1\,\% settling, \SI{0.1}{V} step, $|A_{CL}|=1$ & -- & <<pre_ts01>>\,ns & <<post_ts01>>\,ns \\
+Diff.\ output swing ($A\geq A_0/2$) & -- & $\pm$<<pre_vod>>\,V & $\pm$<<post_vod>>\,V \\
+Input CM range & -- & \SIrange{<<pre_icmr_lo>>}{<<pre_icmr_hi>>}{V} & \SIrange{<<post_icmr_lo>>}{<<post_icmr_hi>>}{V} \\
+Input noise, white & -- & <<pre_vnw>>\,nV/$\sqrt{\text{Hz}}$ & <<post_vnw>>\,nV/$\sqrt{\text{Hz}}$ \\
+Input noise, \SI{1}{Hz}--\SI{10}{MHz} & -- & \SI{<<pre_vnint>>}{\micro\volt}$_\text{rms}$ & \SI{<<post_vnint>>}{\micro\volt}$_\text{rms}$ \\
+Offset $\sigma$ (MC, $N=200$) & -- & \SI{<<premc_vos_sd>>}{mV} & \SI{<<postmc_vos_sd>>}{mV} \\
+CMRR, median (MC) & -- & <<premc_cmrr_med>>\dB & <<postmc_cmrr_med>>\dB \\
+PSRR$^+$/PSRR$^-$, median (MC) & -- & <<premc_psp_med>>/<<premc_psn_med>>\dB & <<postmc_psp_med>>/<<postmc_psn_med>>\dB \\
+Output CM error (nominal / MC $\sigma$) & -- & <<pre_cme>>/<<premc_cme_sd>>\,mV & <<post_cme>>/<<postmc_cme_sd>>\,mV \\
+Area & -- & -- & \SI{<<area_mm2>>}{\milli\meter\squared} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Topology}
+Fig.~\ref{fig:sch} shows the circuit. The NMOS pair $M_{1,2}$ with tail $M_0$ (\SI{140}{\micro\ampere}) drives the NMOS cascodes $M_{3,4}$; the PMOS cascodes $M_{5,6}$ and current sources $M_{7,8}$ form the loads. Each PMOS source is split into a fixed part $M_{7A,8A}$ (gate $V_{bp}$, four \SI{10}{\micro\ampere} units) and a CMFB-controlled part $M_{7B,8B}$ (gate $V_{cmfb}$, three units). The input $V_{IN+}$ drives the branch whose drain is $V_{OUTN}$, so $V_{OD}=V_{OUTP}-V_{OUTN}=A\,(V_{IN+}-V_{IN-})$. To first order,
+\begin{align}
+A_0 &= g_{m1}\,(R_{up}\parallel R_{dn}),\quad R_{dn}\approx g_{m3}r_{o3}r_{o1}, \nonumber\\
+R_{up} &\approx g_{m5}r_{o5}\,(r_{o7A}\parallel r_{o7B}), \label{eq:gain}\\
+\omega_u &\approx \frac{g_{m1}}{C_L+C_{out}},\qquad SR_{dm}=\frac{I_{0}}{C_{L,\mathrm{eff}}}, \label{eq:gbw}
+\end{align}
+with the non-dominant poles at the cascode sources, $g_{m3}/C_{xa}$ and $g_{m5}/C_{ya}$. With the simulated operating point (Table~\ref{tab:dev}: $g_{m1}=\SI{<<gm1>>}{\micro\siemens}$, $r_{o1}=\SI{<<ro1>>}{\kilo\ohm}$, $g_{m3}r_{o3}=<<a3>>$, $g_{m5}r_{o5}=<<a5>>$, $r_{o7A}\parallel r_{o7B}=\SI{<<ro7>>}{\kilo\ohm}$), \eqref{eq:gain} gives $R_{dn}=\SI{<<rdn>>}{\mega\ohm}$, $R_{up}=\SI{<<rup>>}{\mega\ohm}$ and $A_0=<<a0hand>>$\,dB against <<pre_A0>>\,dB simulated; the difference is the body transconductance $g_{mb}$ of the source-biased cascodes, which \eqref{eq:gain} neglects. Equation~\eqref{eq:gbw} gives $g_{m1}/(2\pi C_L)=<<gbwhand>>$\,MHz before output parasitics (simulated: <<pre_GBW>>\,MHz).
+
+\begin{figure*}[t]
+\centering
+\resizebox{0.98\textwidth}{!}{\input{schematic.tex}}
+\caption{Fully differential telescopic OTA: bias network (left), core (centre) and CMFB (right). $M_{C1}$--$M_{C4}$ are low-$V_T$ devices. Sizes are in Table~\ref{tab:dev}.}
+\label{fig:sch}
+\end{figure*}
+
+\subsection{Common-Mode Feedback}
+Two NMOS pairs compare each output with $V_{OCM}$ \cite{banu1988}. Their output-side drains go to the diode $M_{CD1}$ and their $V_{OCM}$-side drains to the diode $M_{CD2}$, whose gate $V_{cmfb}$ drives $M_{7B,8B}$. When the output CM rises, the $V_{OCM}$-side current falls, $V_{cmfb}$ rises and $M_{7B,8B}$ supply less current: negative feedback. Because each pair's current transfer is an odd function of its input, the two $V_{OCM}$-side currents sum exactly to the tail current for purely differential swings, until one pair fully steers. Three properties set the sizing:
+\begin{itemize}
+\item \emph{Headroom.} The sense-pair tails sit at $V_{OCM}-V_{GS}$. With regular devices ($V_{GS}\approx\SI{0.86}{V}$ at $g_m/I_D=8$) that would leave only about \SI{0.05}{V} at the \SI{1.62}{V} corners. Low-$V_T$ \texttt{nfet\_01v8\_lvt} pairs ($V_{GS}$ about \SI{0.12}{V} lower) keep the tails saturated at every corner (smallest margin <<mc0margin>>\,mV).
+\item \emph{Accuracy.} A current mismatch $\Delta I$ between the PMOS loads and the tail needs an output CM error $\Delta V_{OC}=\Delta I/(k\,g_{mc})$, independent of the loop gain, where $k=I_{7B}/I_{CD2}$ and $k\,g_{mc}\approx I_{7B}(g_m/I_D)_c/2=\SI{<<kgmc>>}{\micro\siemens}$ per side, so \SI{1}{\micro\ampere} of mismatch costs \SI{<<mv_per_ua>>}{mV}.
+\item \emph{Stability.} Splitting the loads keeps the $V_{cmfb}$ node small; lengthening only the fixed part $M_{7A,8A}$ adds gain without lowering the CMFB pole.
+\end{itemize}
+The loop gain was computed with Middlebrook's double injection \cite{middlebrook1975} at $V_{cmfb}$: a series voltage source and a shunt current source give $T_v$ and $T_i$, and $T=(T_vT_i-1)/(T_v+T_i+2)$ holds for any impedances at the break. Fig.~\ref{fig:cmfb}(a) shows $T_0=<<cm_T0>>$\,dB, $f_u=<<cm_UGB>>$\,MHz and PM $=<<cm_PM>>^\circ$.
+
+\subsection{Bias Network and Headroom}
+$M_{B1}$ sets $V_{bn}$ for the tail (14:1), the CMFB tails and the sinks $M_{B2}$, $M_{B4}$ (1:1); the NMOS bias unit is biased at $g_m/I_D\approx16$ so that the tail needs only \SI{0.10}{V}. $M_{B2}$ feeds the diode $M_{B3}$ ($V_{bp}$). The PMOS cascode bias $V_{bpc}=V_{DD}-V_{SG,B5}$ comes from the strongly inverted diode $M_{B5}$, whose length sets the drain voltage of $M_{7,8}$. The NMOS cascode bias is the sum of two moderate-inversion diodes, $V_{bnc}=V_{GS,B7}+V_{GS,B8}$, so $V_{xa}=V_{bnc}-V_{GS3}$ tracks one $V_{GS}$ over process and temperature. A single strongly inverted diode, used first, is dominated by mobility: at ss, \SI{125}{\celsius}, \SI{1.62}{V} it raised $V_{bnc}$ to \SI{1.44}{V}, left $M_3$ only \SI{0.107}{V} of margin ($g_m/g_{ds}=43$) and limited $A_0$ to \SI{73.4}{dB}. The stacked pair lifted that corner to \SI{75.2}{dB}. Table~\ref{tab:dev} lists the final sizes and operating point; the stack uses \SI{0.66}{V} of $V_{DS,sat}$, leaving roughly \SI{0.3}{V} of swing per side.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/gmid.pdf}
+\caption{SKY130 device characterization (tt, \SI{27}{\celsius}, $W=\SI{4}{\micro\meter}$, $|V_{DS}|=\SI{0.6}{V}$): (a) $g_m/I_D$ versus current density, (b) intrinsic gain versus $g_m/I_D$.}
+\label{fig:gmid}
+\end{figure}
+
+<<devtable>>
+
+% =====================================================================
+\section{Sizing Iterations and Gain Optimization}
+Fig.~\ref{fig:gmid} shows the device data used for the $g_m/I_D$ first cut. Table~\ref{tab:iter} lists the steps from that first cut to the final design. The first cut met the bandwidth target but gave \SI{76.1}{dB}. Re-allocating headroom (low-$V_T$ CMFB pairs, a higher-$g_m/I_D$ NMOS bias unit, $V_{ICM}=\SI{0.9}{V}$, $V_{OCM}=V_{DD}/2+\SI{0.1}{V}$) and lengthening $M_{B5}$ to give the PMOS sources more $V_{SD}$ added \SI{2.5}{dB}.
+
+The length search (Fig.~\ref{fig:opt}) scaled $W$ with $L$ inside six device groups, so current densities and bias points stayed put. Each candidate was simulated at tt, at ss/\SI{125}{\celsius}/\SI{1.62}{V} and at ff/\SI{-40}{\celsius}/\SI{1.98}{V}, and its CMFB loop gain was computed. The PMOS cascodes gave the most gain for free (+2.2\,dB from 0.5 to \SI{1}{\micro\meter} with no PM cost). Longer PMOS sources added gain but cost CMFB phase margin (\SI{57}{\degree} at \SI{2}{\micro\meter}), because $M_{7B,8B}$ load $V_{cmfb}$. The worst-corner gain hardly moved over the whole grid (<<grid_a0min_lo>>--<<grid_a0min_hi>>\,dB): it was limited by headroom, not by intrinsic gain. The knee ($L=\SI{1}{\micro\meter}$ for all signal groups) was refined by hand: the tail current went from 120 to \SI{140}{\micro\ampere} for bandwidth margin, the PMOS cascodes to \SI{1.25}{\micro\meter}, and only the fixed PMOS sources $M_{7A,8A}$ (with their mirror) to \SI{1.5}{\micro\meter}. The stacked $V_{bnc}$ diodes were the last step.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figs/optimization.pdf}
+\caption{Gain optimization (tail \SI{120}{\micro\ampere}). (a) $A_0$ versus channel length of each group with $W\propto L$ (dotted: reference). (b) Combined search: tt gain versus worst of three corners, coloured by CMFB phase margin; crosses fail a constraint.}
+\label{fig:opt}
+\end{figure*}
+
+<<itertable>>
+
+% =====================================================================
+\section{Pre-Layout Simulation}\label{sec:pre}
+All results use the xschem netlist, which matched the script-generated netlist device for device and in AC response. Open-loop measurements use a DC servo: the amplifier's differential input is $v_d - \mathrm{LPF}(v_{od})$ with a \SI{e10}{s} time constant, which removes any offset at DC, opens the loop above \SI{1}{Hz} and lets $V_{ICM}$ be set independently of $V_{OCM}$. Fig.~\ref{fig:bode} shows the differential response: <<pre_A0>>\,dB, <<pre_GBW>>\,MHz, PM $<<pre_PM>>^\circ$ and <<pre_GM>>\,dB gain margin.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/bode.pdf}
+\caption{Open-loop differential response, $C_L=\SI{2}{pF}$ per output: schematic and RC-extracted layout.}
+\label{fig:bode}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figs/cmfb.pdf}
+\caption{CMFB loop. (a) Loop gain by double injection at $V_{cmfb}$ (schematic). (b) Output CM response to a \SI{50}{mV} step on $V_{OCM}$.}
+\label{fig:cmfb}
+\end{figure*}
+
+\textit{CMFB.} The closed CM loop follows $V_{OCM}$ with a \SI{-3}{dB} bandwidth of <<pre_cmbw>>\,MHz and no peaking; a \SI{50}{mV} step settles to 1\,\% in <<pre_cmts>>\,ns without overshoot (Fig.~\ref{fig:cmfb}(b)). The tracking gain is <<pre_cmgain>> rather than 1 because the finite output resistance of the sense-pair tails turns common-mode input into current. The nominal output CM error is <<pre_cme>>\,mV. Input common-mode and supply variations reach the output CM attenuated by <<pre_acmcm>>\,dB and <<pre_addcm>>\,dB.
+
+\textit{DC range.} Fig.~\ref{fig:dc}(a) plots the open-loop gain against the servoed differential output: it stays above $A_0/2$ for $|V_{OD}|\leq<<pre_vod>>$\,V (each output <<pre_outp_lo>>--<<pre_outp_hi>>\,V) and above \SI{60}{dB} from \num{<<pre_vod60_lo>>} to \num{<<pre_vod60_hi>>}\,V. The input common-mode range, where $A_0$ stays within \SI{3}{dB} of nominal and the output CM within \SI{25}{mV}, is only <<pre_icmr_lo>>--<<pre_icmr_hi>>\,V (Fig.~\ref{fig:dc}(b)): below it the tail leaves saturation; above it the tail node rises towards $V_{xa}$ and $M_{1,2}$ run out of $V_{DS}$. This narrow range is inherent to the telescopic stack at \SI{1.8}{V}.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figs/dc.pdf}
+\caption{DC characteristics. (a) Open-loop gain versus differential output (shaded: $\geq A_0/2$). (b) $A_0$ and output CM error versus input common mode (shaded: input CM range).}
+\label{fig:dc}
+\end{figure*}
+
+\textit{Transient.} The amplifier was closed in a capacitive feedback loop with $C_S=C_F=\SI{1}{pF}$ (each half inverting, $|V_{OD}/V_{ID}|=1$) and \SI{1}{\giga\ohm} DC paths in parallel. A \SI{0.1}{V} differential step settles to 0.1\,\% in <<pre_ts01>>\,ns without overshoot. A \SI{0.8}{V} step slews at <<pre_SR>>\,V/\si{\micro\second} (differential, measured over 15--45\,\% of the transition) against $I_0/C_{L,\mathrm{eff}}\approx\SI{54}{\volt\per\micro\second}$ with $C_{L,\mathrm{eff}}\approx\SI{2.6}{pF}$; the output CM moves by at most <<pre_cmdist>>\,mV from its pre-step value (Fig.~\ref{fig:tran}).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figs/tran.pdf}
+\caption{Closed-loop step responses ($C_S=C_F=\SI{1}{pF}$, $|A_{CL}|=1$) with $C_L=\SI{2}{pF}$ per output: (a) \SI{0.1}{V} differential step; (b) \SI{0.8}{V} step with the output CM disturbance (dotted, right axis).}
+\label{fig:tran}
+\end{figure*}
+
+\textit{PVT and mismatch.} The 45 corners combine tt, ss, ff, sf, fs with \SIlist{-40;27;125}{\celsius} and \SIlist{1.62;1.8;1.98}{V}, with $V_{ICM}=\SI{0.9}{V}$ and $V_{OCM}=V_{DD}/2+\SI{0.1}{V}$. The schematic keeps $A_0$ within <<prec_A0min>>--<<prec_A0max>>\,dB, GBW within <<prec_GBWmin>>--<<prec_GBWmax>>\,MHz and PM within <<prec_PMmin>>--<<prec_PMmax>>$^\circ$ (Fig.~\ref{fig:pvt}(a)). The gain target of \SI{80}{dB} is met in <<prec_n80>> of 45 corners; GBW falls below \SI{70}{MHz} in <<prec_nlow>> <<prec_nlow_word>>, all at \SI{125}{\celsius}. The CMFB loop keeps PM $\geq<<cmc_PMmin>>^\circ$ with $f_u$ between <<cmc_UGBmin>> and <<cmc_UGBmax>>\,MHz (Fig.~\ref{fig:pvt}(b)); its closed-loop response shows no peaking above the DC tracking gain at any corner, and the largest output CM error is <<prec_cme>>\,mV. Every signal-path transistor stays saturated at every corner (smallest margin <<sigmargin>>\,mV, $<<sigmargin_dev>>$ at <<sigmargin_corner>>). Only in the \SI{1.62}{V} corners do some CMFB sense and bias devices (<<aux_bad>>) dip up to <<auxmargin>>\,mV into triode; the CM loop still has at least <<cmc_T0min>>\,dB of gain there. A 200-run Monte Carlo gives $\sigma_{V_{OS}}=\SI{<<premc_vos_sd>>}{mV}$, a median CMRR of <<premc_cmrr_med>>\,dB (1\,\% quantile <<premc_cmrr_p1>>\,dB) and median PSRR$^\pm$ of <<premc_psp_med>>/<<premc_psn_med>>\,dB (Fig.~\ref{fig:pvt}(c), (d)). The output CM error spreads with $\sigma=<<premc_cme_sd>>$\,mV, the price of the modest CMFB transconductance discussed in Section~II-C.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figs/pvt.pdf}
+\caption{Robustness. (a) $A_0$ versus GBW at 45 PVT corners (filled: schematic; open: post-layout; dotted: targets). (b) CMFB loop unity-gain frequency and phase margin at 45 corners. (c) Monte Carlo input offset (200 runs each on the schematic and the RC-extracted netlist, tt, \SI{27}{\celsius}). (d) Cumulative distributions of CMRR and PSRR$^+$ at \SI{10}{Hz} from the same runs.}
+\label{fig:pvt}
+\end{figure*}
+
+\textit{Noise.} The input-referred differential noise (Fig.~\ref{fig:noise}) is <<pre_vnw>>\,nV/$\sqrt{\text{Hz}}$ in the white region and <<pre_vn1k>>\,nV/$\sqrt{\text{Hz}}$ at \SI{1}{kHz}, with the flicker corner near \SI{<<pre_fc>>}{kHz}; the \SI{1}{Hz}--\SI{10}{MHz} integral is \SI{<<pre_vnint>>}{\micro\volt}$_\text{rms}$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/noise.pdf}
+\caption{Input-referred differential noise density.}
+\label{fig:noise}
+\end{figure}
+
+% =====================================================================
+\section{Layout}
+\subsection{Floorplan and Generation}
+A script generates the layout (Fig.~\ref{fig:layout}). Each transistor comes from the PDK's parameterized magic generator, including the low-$V_T$ sense pairs. The core is placed in five rows from bottom to top: CMFB tails and $M_0$; the input pair flanked by the CMFB sense pairs, each on the side of the output it senses; $M_{3,4}$; $M_{5,6}$; and the PMOS sources with the CMFB diodes in the middle. Matched devices are mirror-symmetric about the core axis, and the bias network sits on the left. Gate, drain, source and body terminals are strapped on metal~2, and a maze router connects all <<nets>> nets on metal~3/metal~4 at a \SI{1}{\micro\meter} pitch after routing the supplies to metal-4 rails. The two output pins sit at mirror-symmetric points beside the core so both outputs see the same wiring. The cell measures $<<area>>$\,\si{\micro\meter}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/layout_full.png}
+\caption{Layout ($<<area>>$\,\si{\micro\meter}). PMOS rows in a merged n-well at the top, NMOS rows below; VDD and VSS rails at the top and bottom edges; bias network on the left.}
+\label{fig:layout}
+\end{figure}
+
+\subsection{Verification}
+Magic's full SKY130 rule deck reports no violations. Netgen reports that the extracted netlist and the schematic \emph{match uniquely}: <<lvs_dev>> devices (93 fingers merged by parallel reduction) and <<lvs_nets>> nets, with no property errors. The RC extraction of the flattened cell contains <<pex_caps>> capacitors and <<pex_res>> resistors. The largest signal-node capacitances are <<pexc_out>>\,fF on each output and <<pexc_y>>\,fF at each PMOS cascode source.
+
+\subsection{Supply-Routing Iteration}
+The first layout gave the same gain and bandwidth as the schematic, but its RC netlist raised the output CM error from <<d_cx>>\,mV (C-only extraction) to <<d_v1>>\,mV (Table~\ref{tab:rails}). Shorting only the VSS resistors restored <<d_vssshort>>\,mV, while shorting VDD changed nothing, which located the cause: the tail $M_0$ ($g_m/I_D\approx16$, \SI{140}{\micro\ampere}, 14 fingers) sat a fraction of a millivolt above its reference diode, so it conducted slightly less current (the GBW is <<d_gbw_pct>>\,\% lower than with the VSS resistors shorted), and the CMFB absorbed the imbalance as a common-mode shift. The final layout connects each supply strap through up to seven parallel accesses instead of three (<<vss_v1>> to <<vss_v2>> VSS access points), which brought the error to <<d_v2>>\,mV. The residual comes from the source straps: the fingers biased from $V_{bn}$ still see source drops of 0 to <<ir_max>>\,mV; placing $M_{B1}$ beside $M_0$ would remove it.
+
+\begin{table}[t]
+\centering
+\caption{Effect of the supply routing (tt, \SI{27}{\celsius}, extracted)}
+\label{tab:rails}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & CM error & $V_{OS,sys}$ & GBW \\
+\midrule
+Schematic & <<d_sch>>\,mV & 0 & <<d_sch_gbw>>\,MHz \\
+C-only extraction & <<d_cx>>\,mV & 0 & <<d_cx_gbw>>\,MHz \\
+RC, layout 1 & <<d_v1>>\,mV & \SI{<<d_v1_vos>>}{\micro\volt} & <<d_v1_gbw>>\,MHz \\
+RC, layout 1, VSS $R$ shorted & <<d_vssshort>>\,mV & \SI{<<d_vss_vos>>}{\micro\volt} & <<d_vss_gbw>>\,MHz \\
+RC, final layout & <<d_v2>>\,mV & \SI{<<d_v2_vos>>}{\micro\volt} & <<d_v2_gbw>>\,MHz \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Post-Layout Simulation}\label{sec:post}
+The RC-extracted netlist was simulated with the same testbenches (Table~\ref{tab:spec}, Figs.~\ref{fig:bode}--\ref{fig:pvt}). Output and cascode-node parasitics lower the GBW by <<gbw_drop>>\,\% to <<post_GBW>>\,MHz and the PM by <<pm_drop>>$^\circ$; the gain is <<post_A0>>\,dB. Layout asymmetry alone gives a nominal CMRR of <<post_cmrr_nom>>\,dB and PSRR$^\pm$ of <<post_psp_nom>>/<<post_psn_nom>>\,dB. Table~\ref{tab:pvt} summarizes the 45 corners. Monte Carlo on the extracted netlist (per-finger mismatch) gives $\sigma_{V_{OS}}=\SI{<<postmc_vos_sd>>}{mV}$ and a median CMRR of <<postmc_cmrr_med>>\,dB.
+
+\begin{table}[t]
+\centering
+\caption{PVT summary over 45 corners (min--max)}
+\label{tab:pvt}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & Schematic & Post-layout (RC) \\
+\midrule
+$A_0$ (dB) & <<prec_A0min>>--<<prec_A0max>> & <<postc_A0min>>--<<postc_A0max>> \\
+GBW (MHz) & <<prec_GBWmin>>--<<prec_GBWmax>> & <<postc_GBWmin>>--<<postc_GBWmax>> \\
+PM ($^\circ$) & <<prec_PMmin>>--<<prec_PMmax>> & <<postc_PMmin>>--<<postc_PMmax>> \\
+Power (\si{\micro\watt}) & <<prec_Pmin>>--<<prec_Pmax>> & <<postc_Pmin>>--<<postc_Pmax>> \\
+$|$CM error$|$ max (mV) & <<prec_cme>> & <<postc_cme>> \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Conclusion}
+A fully differential telescopic-cascode OTA with continuous-time CMFB was designed, optimized, laid out and verified in SKY130 with open-source tools only. After RC extraction the DRC- and LVS-clean layout meets the gain, bandwidth, phase-margin and power targets at the nominal corner, with a well-damped CMFB loop. Across 45 corners the gain stays above <<postc_A0min>>\,dB but falls below the \SI{80}{dB} target in <<postc_n80low>> corners, and the GBW falls below \SI{70}{MHz} in <<postc_nlow>> <<postc_nlow_word>> at \SI{125}{\celsius}. The design confirms the telescopic trade-off at \SI{1.8}{V}: high gain and speed per microwatt, with a narrow input common-mode range and limited swing. Two lessons generalize: bias generators must track the devices they bias over temperature, which a stacked-diode cascode bias did far better than a single strongly inverted diode; and in a fully differential amplifier, layout IR drop appears as an output common-mode shift that the C-only extraction cannot reveal. Next steps are a CMFB with more transconductance (or one that also trims the tail) to tighten the common-mode accuracy, common-centroid placement with dummies, and a reference diode placed beside the tail.
+
+% =====================================================================
+\begin{thebibliography}{10}
+\bibitem{razavi} B. Razavi, \emph{Design of Analog CMOS Integrated Circuits}, 2nd ed. New York, NY, USA: McGraw-Hill, 2017.
+\bibitem{johns_martin} D. A. Johns and K. Martin, \emph{Analog Integrated Circuit Design}. New York, NY, USA: Wiley, 1997.
+\bibitem{banu1988} M. Banu, J. M. Khoury, and Y. Tsividis, ``Fully differential operational amplifiers with accurate output balancing,'' \emph{IEEE J. Solid-State Circuits}, vol. 23, no. 6, pp. 1410--1414, Dec. 1988.
+\bibitem{middlebrook1975} R. D. Middlebrook, ``Measurement of loop gain in feedback systems,'' \emph{Int. J. Electronics}, vol. 38, no. 4, pp. 485--512, 1975.
+\bibitem{silveira} F. Silveira, D. Flandre, and P. G. A. Jespers, ``A $g_m/I_D$ based methodology for the design of CMOS analog circuits and its application to the synthesis of a silicon-on-insulator micropower OTA,'' \emph{IEEE J. Solid-State Circuits}, vol. 31, no. 9, pp. 1314--1319, Sep. 1996.
+\bibitem{sky130} SkyWater Technology and Google, ``SkyWater SKY130 open source PDK.'' [Online]. Available: https://github.com/google/skywater-pdk
+\bibitem{iicosic} Institute for Integrated Circuits and Quantum Computing, Johannes Kepler University Linz, ``IIC-OSIC-TOOLS.'' [Online]. Available: https://github.com/iic-jku/IIC-OSIC-TOOLS
+\bibitem{xschem} S. Schippers, ``Xschem: schematic capture and netlisting EDA tool.'' [Online]. Available: https://xschem.sourceforge.io
+\bibitem{ngspice} ``Ngspice: open source mixed-signal circuit simulator.'' [Online]. Available: https://ngspice.sourceforge.io
+\bibitem{magic} J. K. Ousterhout, G. T. Hamachi, R. N. Mayo, W. S. Scott, and G. S. Taylor, ``Magic: A VLSI layout system,'' in \emph{Proc. 21st Design Automation Conf.}, 1984, pp. 152--159.
+\bibitem{netgen} R. T. Edwards, ``Netgen: netlist comparison (LVS) tool,'' Open Circuit Design. [Online]. Available: http://opencircuitdesign.com/netgen
+\end{thebibliography}
+
+\end{document}

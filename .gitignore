@@ -1,0 +1,13 @@
+dist/
+__pycache__/
+*.pyc
+.DS_Store
+*.swp
+# design outputs never belong in the skill repo
+*.raw
+*.log
+
+# local backups and transfer files
+_backup*.tar.gz
+.xfer/
+.mcp_jobs/

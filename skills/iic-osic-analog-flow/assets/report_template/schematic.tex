@@ -1,0 +1,98 @@
+% Folded-cascode op amp with bias network (CircuiTikZ)
+\begin{circuitikz}[scale=0.74, transform shape, font=\small]
+\ctikzset{tripoles/mos style/arrows, transistors/arrow pos=end}
+\tikzset{lbl/.style={font=\footnotesize}, net/.style={font=\footnotesize\itshape, inner sep=1pt}}
+\def\XO{6.0}
+% ---------------- rails
+\draw (-8.3,10) -- (17.2,10) node[right]{$V_{DD}$};
+\draw (-8.3,0) -- (17.2,0) node[right]{$V_{SS}$};
+% ================= CORE =================
+\node[pmos, anchor=S] (M3) at (\XO,10) {};
+\node[pmos, xscale=-1, anchor=S] (M4) at (\XO+7,10) {};
+\draw (M3.D) -- ++(0,-0.45) coordinate (fa);
+\draw (M4.D) -- ++(0,-0.45) coordinate (fb);
+\node[pmos, anchor=S] (M5) at (fa) {};
+\node[pmos, xscale=-1, anchor=S] (M6) at (fb) {};
+\draw (M5.D) -- ++(0,-0.55) coordinate (vm);
+\draw (M6.D) -- ++(0,-0.55) coordinate (vo);
+\node[nmos, anchor=D] (M7) at (vm) {};
+\node[nmos, xscale=-1, anchor=D] (M8) at (vo) {};
+\draw (M7.S) -- ++(0,-0.35) coordinate (na);
+\draw (M8.S) -- ++(0,-0.35) coordinate (nb);
+\node[nmos, anchor=D] (M9) at (na) {};
+\node[nmos, xscale=-1, anchor=D] (M10) at (nb) {};
+\draw (M9.S) -- (M9.S |- 0,0);
+\draw (M10.S) -- (M10.S |- 0,0);
+% gate labels (left branch to the left, right branch to the right)
+\foreach \m/\v in {M3/V_{bp}, M5/V_{bpc}, M7/V_{bnc}} {\draw (\m.G) -- ++(-0.35,0) node[net, left]{$\v$};}
+\foreach \m/\v in {M4/V_{bp}, M6/V_{bpc}, M8/V_{bnc}} {\draw (\m.G) -- ++(0.35,0) node[net, right]{$\v$};}
+% device names just above the gate terminals
+\foreach \m/\t in {M3/M_3, M5/M_5, M7/M_7, M9/M_9} {\node[lbl, anchor=south east] at ($(\m.G)+(0.25,0.18)$) {$\t$};}
+\foreach \m/\t in {M4/M_4, M6/M_6, M8/M_8, M10/M_{10}} {\node[lbl, anchor=south west] at ($(\m.G)+(-0.25,0.18)$) {$\t$};}
+% wide-swing mirror: M9/M10 gates tied together and to vmir (drain of M7)
+\draw (M9.G) -- (M10.G);
+\draw (vm) -- (\XO+0.75, 0 |- vm) coordinate (vmx) -- (vmx |- M9.G);
+\fill (vm) circle (1.5pt); \fill (vmx |- M9.G) circle (1.5pt);
+\node[net, right] at ($(vmx)+(0,-0.55)$) {vmir};
+\fill (fa) circle (1.5pt) node[net, left=2pt]{fa};
+\fill (fb) circle (1.5pt) node[net, right=2pt]{fb};
+% output and load
+\fill (vo) circle (1.5pt);
+\draw (vo) -- (\XO+10.3, 0 |- vo) node[ocirc]{} node[right]{$V_{OUT}$};
+\draw (\XO+9.7, 0 |- vo) to[C, l_=$C_L$] (\XO+9.7, 0); \fill (\XO+9.7, 0 |- vo) circle (1.5pt);
+% input pair + tail
+\node[nmos, anchor=D] (M1) at (\XO+2.2,7.6) {};
+\node[nmos, xscale=-1, anchor=D] (M2) at (\XO+4.8,7.6) {};
+\draw (M1.D) |- (fa);
+\draw (M2.D) |- (fb);
+\draw (M1.G) -- ++(-0.3,0) node[ocirc]{} node[left]{$V_{IN+}$};
+\draw (M2.G) -- ++(0.3,0) node[ocirc]{} node[right]{$V_{IN-}$};
+\node[lbl, anchor=south east] at ($(M1.G)+(0.25,0.18)$) {$M_1$};
+\node[lbl, anchor=south west] at ($(M2.G)+(-0.25,0.18)$) {$M_2$};
+\draw (M1.S) |- (\XO+3.5, 6.4) coordinate (tl) -| (M2.S);
+\fill (tl) circle (1.5pt) node[net, above]{tail};
+\node[nmos, anchor=D] (M0) at (tl) {};
+\draw (M0.S) -- (M0.S |- 0,0);
+\draw (M0.G) -- ++(-0.35,0) node[net, left]{$V_{bn}$};
+\node[lbl, anchor=south east] at ($(M0.G)+(0.25,0.18)$) {$M_0$};
+% ================= BIAS =================
+% Iref + MB1 (Vbn)
+\draw (-7.3,10) to[I, l_=$I_{REF}$, i>^=\SI{10}{\micro\ampere}] (-7.3,3.0) coordinate (ib);
+\node[nmos, anchor=D] (MB1) at (ib) {}; \node[lbl, right] at (MB1.east) {$M_{B1}$};
+\draw (MB1.S) -- (MB1.S |- 0,0);
+\draw (MB1.G) -- ++(-0.3,0) coordinate (gb1) |- (ib); \fill (ib) circle (1.5pt);
+\node[net, above right] at (ib) {$V_{bn}$ (ibias)};
+% MB3 / MB3C / MB2 : wide-swing PMOS reference -> Vbp
+\node[pmos, anchor=S] (MB3) at (-4.3,10) {}; \node[lbl, right] at (MB3.east) {$M_{B3}$};
+\node[pmos, anchor=S] (MB3C) at (MB3.D) {}; \node[lbl, right] at (MB3C.east) {$M_{B3C}$};
+\draw (MB3C.D) -- ++(0,-0.45) coordinate (vbp);
+\node[nmos, anchor=D] (MB2) at (vbp) {}; \node[lbl, right] at (MB2.east) {$M_{B2}$};
+\draw (MB2.S) -- (MB2.S |- 0,0);
+\draw (MB2.G) -- ++(-0.35,0) node[net, left]{$V_{bn}$};
+\draw (MB3C.G) -- ++(-0.35,0) node[net, left]{$V_{bpc}$};
+\draw (MB3.G) -- ++(-0.55,0) coordinate (g3) -- (g3 |- vbp) -- (vbp); \fill (vbp) circle (1.5pt);
+\node[net, right=3pt] at (vbp) {$V_{bp}$};
+% MB5 / MB4 -> Vbpc
+\node[pmos, anchor=S] (MB5) at (-1.3,10) {}; \node[lbl, right] at (MB5.east) {$M_{B5}$};
+\draw (MB5.D) -- ++(0,-1.0) coordinate (vbpc);
+\node[nmos, anchor=D] (MB4) at (vbpc) {}; \node[lbl, right] at (MB4.east) {$M_{B4}$};
+\draw (MB4.S) -- (MB4.S |- 0,0);
+\draw (MB4.G) -- ++(-0.35,0) node[net, left]{$V_{bn}$};
+\draw (MB5.G) -- ++(-0.4,0) coordinate (g5) -- (g5 |- vbpc) -- (vbpc); \fill (vbpc) circle (1.5pt);
+\node[net, right=3pt] at (vbpc) {$V_{bpc}$};
+% MB6 / MB6C / MB7 -> Vbnc
+\node[pmos, anchor=S] (MB6) at (1.8,10) {}; \node[lbl, right] at (MB6.east) {$M_{B6}$};
+\node[pmos, anchor=S] (MB6C) at (MB6.D) {}; \node[lbl, right] at (MB6C.east) {$M_{B6C}$};
+\draw (MB6.G) -- ++(-0.35,0) node[net, left]{$V_{bp}$};
+\draw (MB6C.G) -- ++(-0.35,0) node[net, left]{$V_{bpc}$};
+\draw (MB6C.D) -- ++(0,-1.0) coordinate (vbnc);
+\node[nmos, anchor=D] (MB7) at (vbnc) {}; \node[lbl, right] at (MB7.east) {$M_{B7}$};
+\draw (MB7.S) -- (MB7.S |- 0,0);
+\draw (MB7.G) -- ++(-0.4,0) coordinate (g7) -- (g7 |- vbnc) -- (vbnc); \fill (vbnc) circle (1.5pt);
+\node[net, right=3pt] at (vbnc) {$V_{bnc}$};
+% grouping boxes
+\draw[densely dashed, gray] (-8.1,0.25) rectangle (3.35,9.75);
+\node[gray, font=\footnotesize, anchor=south west] at (-8.1,0.28) {bias network};
+\draw[densely dashed, gray] (3.6,0.25) rectangle (17.0,9.75);
+\node[gray, font=\footnotesize, anchor=south east] at (17.0,0.28) {folded-cascode core};
+\end{circuitikz}

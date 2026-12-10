@@ -1,0 +1,13 @@
+{
+ "_source": "diag_rpwr.py (t_ac on variants of the RC netlist) and diag_ir.py; tt/27C/1.8V",
+ "v1": {"rcx": {"A0": 82.929, "GBW": 84.72e6, "PM": 80.23, "CMERR": 14.554e-3, "VOS": -14.83e-6},
+        "vdd_R_shorted": {"CMERR": 14.999e-3, "VOS": 0.13e-6},
+        "vss_R_shorted": {"A0": 82.744, "GBW": 85.78e6, "CMERR": 5.161e-3, "VOS": -15.76e-6},
+        "supply_access_points": {"vss": 38, "vdd": 31}},
+ "v2": {"rcx": {"A0": 82.878, "GBW": 84.89e6, "PM": 80.23, "CMERR": 11.274e-3, "VOS": 6.04e-6},
+        "supply_access_points": {"vss": 52, "vdd": 41},
+        "ir_drop_mV": {"nmos_8x1_ibias_group_min": 0.0, "nmos_8x1_ibias_group_max": 0.758, "nmos_8x1_ibias_group_mean": 0.595,
+                       "M7A_max": -0.142, "M7B_mean": -0.484}},
+ "cx": {"A0": 82.779, "GBW": 85.77e6, "PM": 80.21, "CMERR": 5.854e-3, "VOS": 0.0},
+ "schematic": {"A0": 82.7806, "GBW": 86.9932e6, "PM": 80.7233, "CMERR": 5.854e-3}
+}

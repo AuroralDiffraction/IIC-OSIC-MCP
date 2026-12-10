@@ -1,0 +1,14 @@
+{
+  "name": "iic-osic-mcp",
+  "owner": {
+    "name": "AuroralDiffraction",
+    "url": "https://github.com/AuroralDiffraction"
+  },
+  "plugins": [
+    {
+      "name": "iic-osic-mcp",
+      "source": "./",
+      "description": "MCP server + skills for agentic analog, digital and mixed-signal IC design in IIC-OSIC-TOOLS with open PDKs."
+    }
+  ]
+}

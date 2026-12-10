@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "iic-osic-tools": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/iic_osic_mcp.py"]
+    }
+  }
+}

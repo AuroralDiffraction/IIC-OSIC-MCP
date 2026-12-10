@@ -1,0 +1,5 @@
+# project xschemrc: PDK setup + this folder
+source $env(PDK_ROOT)/$env(PDK)/libs.tech/xschem/xschemrc
+append XSCHEM_LIBRARY_PATH :[file dirname [file normalize [info script]]]
+set netlist_dir [file dirname [file normalize [info script]]]/netlist
+set initial_geometry {2540x1260+0+0}

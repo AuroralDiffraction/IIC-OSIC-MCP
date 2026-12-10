@@ -1,0 +1,308 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage[per-mode=symbol]{siunitx}
+\usepackage[siunitx, americanvoltages]{circuitikz}
+\usetikzlibrary{calc}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\sisetup{range-phrase=--, range-units=single}
+\newcommand{\dB}{\,dB}
+
+\begin{document}
+
+\title{Design, Gain Optimization, and Layout of a Single-Stage Folded-Cascode Operational Amplifier in SKY130 Using an Open-Source Flow}
+
+\author{\IEEEauthorblockN{AuroralDiffraction}}
+
+\maketitle
+
+\begin{abstract}
+This report presents the complete design of a single-stage folded-cascode operational transconductance amplifier (OTA), including its bias network, in the SkyWater SKY130 \SI{130}{nm} process at a \SI{1.8}{V} supply. The flow runs entirely on open-source tools: xschem for schematic entry, ngspice for simulation, magic for layout, extraction and DRC, and netgen for LVS. Transistors were sized with the $g_m/I_D$ methodology from simulated device characteristics. The DC gain was then optimized by a constrained search over the channel lengths of six device groups, which raised it from \SI{68.1}{dB} to \SI{76.1}{dB} while keeping the phase margin above \SI{70}{\degree}. The layout occupies $73.8\times63.6$\,\si{\micro\meter} and is DRC clean and LVS matched. With a \SI{2}{pF} load, the RC-extracted circuit achieves \SI{76.1}{dB} open-loop gain, \SI{48.6}{MHz} unity-gain bandwidth, \SI{71.6}{\degree} phase margin and slew rates of $+34.6$/$-30.4$\,V/\si{\micro\second}, at \SI{390}{\micro\watt}. It holds at least \SI{70.2}{dB} gain and \SI{69.9}{\degree} phase margin across 45 process, voltage and temperature corners. Post-layout analysis showed that unequal IR drops on minimum-width supply routing degraded offset, CMRR and PSRR; adding dedicated supply rails reduced the systematic offset from \SI{-2.26}{mV} to \SI{-0.18}{mV}.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Analog integrated circuits, folded cascode, operational transconductance amplifier, $g_m/I_D$ design, SKY130, open-source EDA, layout, parasitic extraction.
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Introduction}
+The single-stage cascode OTA is the workhorse amplifier for switched-capacitor circuits, sample-and-hold stages and reference buffers. It reaches high gain in one stage, its dominant pole is set by the load capacitance, and it needs no Miller compensation \cite{razavi,johns_martin,allen}. Of the two classic variants, the telescopic cascode offers the best power efficiency and noise, while the folded cascode \cite{choi1983} trades some of both for a wider input common-mode range and output swing. At \SI{1.8}{V} in SKY130, where the regular-$V_T$ PMOS threshold is close to \SI{1}{V} (Section~\ref{sec:char}), that trade-off favours the folded cascode, which is the topology used here.
+
+The design was carried out end to end in the IIC-OSIC-TOOLS environment \cite{iicosic}, using the open SKY130 PDK \cite{sky130}, xschem \cite{xschem}, ngspice \cite{ngspice}, magic \cite{magic} and netgen \cite{netgen}. The contributions of this report are:
+\begin{itemize}
+\item a complete NMOS-input folded-cascode OTA with an on-chip bias network that derives every bias voltage from a single \SI{10}{\micro\ampere} reference;
+\item a systematic, simulation-driven gain optimization over device channel lengths under phase-margin and bandwidth constraints;
+\item a scripted, DRC- and LVS-clean layout and an RC-extracted verification across PVT and mismatch, including a supply-routing issue that the extraction exposed and its fix.
+\end{itemize}
+
+% =====================================================================
+\section{Circuit Design}
+
+\subsection{Specifications}
+Table~\ref{tab:spec} lists the design targets for a \SI{2}{pF} on-chip load and summarizes the achieved performance. Section~\ref{sec:post} details the measurement conditions.
+
+\begin{table}[t]
+\centering
+\caption{Specifications and achieved performance (tt, \SI{27}{\celsius}, $V_{DD}=\SI{1.8}{V}$, $C_L=\SI{2}{pF}$, $V_{CM}=\SI{1.1}{V}$)}
+\label{tab:spec}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Parameter & Target & Schematic & Post-layout (RC)\\
+\midrule
+DC gain $A_0$ & $\geq 70$\dB & 76.1\dB & 76.1\dB \\
+Unity-gain bandwidth & $\geq 40$\,MHz & 49.4\,MHz & 48.6\,MHz \\
+Phase margin & $\geq 60^\circ$ & $72.8^\circ$ & $71.6^\circ$ \\
+Slew rate (rise/fall) & $\geq 30$\,V/\si{\micro\second} & 34.9/31.3 & 34.6/30.4 \\
+0.1\,\% settling, \SI{100}{mV} step & -- & 16.6\,ns & 15.8\,ns \\
+CMRR @ \SI{10}{Hz} & -- & 100.4\dB & 85.6\dB \\
+PSRR$^+$ / PSRR$^-$ @ \SI{10}{Hz} & -- & 88.1 / 79.3\dB & 79.7 / 79.4\dB \\
+Output swing ($A\geq\SI{60}{dB}$) & -- & \SIrange{0.46}{1.31}{V} & \SIrange{0.48}{1.31}{V} \\
+Buffer input range & -- & \SIrange{0.58}{1.43}{V} & \SIrange{0.66}{1.42}{V} \\
+Input noise, white & -- & 18.1\,nV/$\sqrt{\text{Hz}}$ & 18.2\,nV/$\sqrt{\text{Hz}}$ \\
+Input noise, \SI{1}{Hz}--\SI{10}{MHz} & -- & \SI{77.1}{\micro\volt}$_\text{rms}$ & \SI{77.3}{\micro\volt}$_\text{rms}$ \\
+Offset $\sigma$ (MC, $N=200$) & -- & \SI{2.38}{mV} & \SI{2.25}{mV} \\
+Power (incl.\ $I_{REF}$) & $\leq\SI{0.5}{mW}$ & \SI{391}{\micro\watt} & \SI{390}{\micro\watt} \\
+Area & -- & -- & \SI{0.0047}{\milli\meter\squared} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Topology}
+Fig.~\ref{fig:sch} shows the complete circuit. The NMOS differential pair $M_{1,2}$ with tail source $M_0$ steers current into the folding nodes fa and fb. PMOS current sources $M_{3,4}$ supply each folding node with \SI{89}{\micro\ampere}. Of this, \SI{38.5}{\micro\ampere} goes to the input transistor and the rest, \SI{50.5}{\micro\ampere}, flows down through the PMOS cascodes $M_{5,6}$ and the NMOS cascodes $M_{7,8}$. A wide-swing cascode mirror $M_{7}$--$M_{10}$ performs the differential-to-single-ended conversion: the gates of $M_{9,10}$ are tied to the drain of $M_7$ (node vmir). The current-source ratio $I_{3}/I_{0}=9/8$ keeps the cascode branches conducting during full slewing. All NMOS bodies connect to $V_{SS}$ and all PMOS bodies to $V_{DD}$.
+
+\begin{figure*}[t]
+\centering
+\resizebox{0.98\textwidth}{!}{\input{schematic.tex}}
+\caption{Schematic of the folded-cascode OTA (right) and its bias network (left). The bias network derives $V_{bn}$, $V_{bp}$, $V_{bpc}$ and $V_{bnc}$ from a single \SI{10}{\micro\ampere} reference. Device sizes are listed in Table~\ref{tab:dev}.}
+\label{fig:sch}
+\end{figure*}
+
+To first order, the small-signal gain and bandwidth are
+\begin{align}
+A_0 &= g_{m1}R_{out}, \label{eq:gain}\\
+R_{out} &= \big[g_{m6}r_{o6}(r_{o4}\parallel r_{o2})\big] \parallel \big[g_{m8}r_{o8}\,r_{o10}\big], \nonumber\\
+\omega_{u} &\approx \frac{g_{m1}}{C_L+C_{out}},\qquad SR = \frac{I_{0}}{C_L}, \label{eq:gbw}
+\end{align}
+and the first non-dominant pole sits at the folding node, $\omega_{p2}\approx g_{m6}/C_{fb}$. With the simulated operating point ($g_{m1}=\SI{645}{\micro\siemens}$, $r_{o2}=\SI{343}{\kilo\ohm}$, $r_{o4}=\SI{129}{\kilo\ohm}$, $g_{m6}r_{o6}=154$, $g_{m8}r_{o8}=162$, $r_{o10}=\SI{115}{\kilo\ohm}$), \eqref{eq:gain} gives $R_{up}=\SI{14.3}{\mega\ohm}$, $R_{dn}=\SI{18.6}{\mega\ohm}$ and $A_0=\SI{74.4}{dB}$. Simulation gives \SI{76.1}{dB}; \eqref{eq:gain} neglects the body transconductance $g_{mb}$, which raises the effective gain of the source-biased cascodes. Equation~\eqref{eq:gbw} predicts \SI{51.3}{MHz} and \SI{38.4}{\volt\per\micro\second}, against \SI{49.4}{MHz} and $+34.9/{-31.3}$\,V/\si{\micro\second} in simulation.
+
+\subsection{Bias Network}
+The reference current enters the diode $M_{B1}$, which sets $V_{bn}$ for the tail $M_0$ (8:1) and for the 1:1 sinks $M_{B2}$ and $M_{B4}$. $M_{B2}$ draws \SI{10}{\micro\ampere} from the wide-swing PMOS reference $M_{B3}$/$M_{B3C}$. Because the gate of $M_{B3}$ connects to the drain of its cascode $M_{B3C}$, $M_{B3}$ sees the same source--drain voltage as $M_{3,4}$, so the 9:1 mirror is accurate even though $M_{3,4}$ operate only about \SI{150}{mV} above $V_{DS,sat}$. The PMOS cascode bias comes from the diode $M_{B5}$:
+\begin{equation}
+V_{bpc} = V_{DD}-V_{SG,B5},\qquad V_{SD3} = V_{SG,B5}-V_{SG5}, \label{eq:vbpc}
+\end{equation}
+so the headroom of $M_{3,4}$ is set by the difference of two PMOS gate voltages, which tracks over process and temperature. Similarly, $M_{B6}$/$M_{B6C}$ feed the long-channel diode $M_{B7}$ to set $V_{bnc}=V_{GS,B7}$ and hence $V_{DS9}=V_{GS,B7}-V_{GS7}$. No start-up circuit is needed: the external reference forces current into $M_{B1}$, and each of the other branches is driven from it without a feedback loop.
+
+\subsection{Device Characterization and Sizing}\label{sec:char}
+Fig.~\ref{fig:gmid} shows the $g_m/I_D$ characteristics of \texttt{nfet\_01v8} and \texttt{pfet\_01v8} extracted with ngspice at $|V_{DS}|=\SI{0.6}{V}$. The NMOS threshold is \SIrange{0.55}{0.63}{V}, but the regular-$V_T$ PMOS threshold is \SIrange{0.98}{1.04}{V} for $L\geq\SI{0.5}{\micro\meter}$. Each PMOS in the stack therefore needs $V_{SG}\approx\SI{1.2}{V}$, which leaves only about \SI{0.3}{V} for the drain-source voltage of $M_{3,4}$. A low-$V_T$ PMOS cascode would relieve the headroom ($V_{SG}=\SI{0.61}{V}$ instead of \SI{1.14}{V} at \SI{50}{\micro\ampere}), but its intrinsic gain at $L=\SI{0.5}{\micro\meter}$ was only 21 against 127 for the regular device, so it was not used.
+
+Following the $g_m/I_D$ methodology \cite{silveira}, the input pair is biased in moderate inversion ($g_m/I_D=16.8$) for transconductance efficiency. The current sources use $g_m/I_D\approx10$--13 to limit their noise and $V_{DS,sat}$, and the cascodes use $g_m/I_D\approx12.5$. Table~\ref{tab:dev} lists the final sizes and operating point. Matched devices are built from identical unit fingers ($M_{3,4}$: 9 fingers of \SI{12}{\micro\meter} matching $M_{B3,B6}$; $M_0$: 8 fingers of \SI{4}{\micro\meter} matching $M_{B1}$), and every transistor in the signal path is saturated with at least \SI{150}{mV} of margin.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figs/gmid.pdf}
+\caption{SKY130 device characterization (tt, \SI{27}{\celsius}, $W=\SI{4}{\micro\meter}$): (a) $g_m/I_D$ versus current density, (b) intrinsic gain $g_m/g_{ds}$ versus $g_m/I_D$.}
+\label{fig:gmid}
+\end{figure*}
+
+\begin{table}[t]
+\centering
+\caption{Final device sizes and operating point (tt, \SI{27}{\celsius}, unity-gain at \SI{1.1}{V}). Margin $=|V_{DS}|-|V_{DS,sat}|$; for $M_{5,6}$ and $M_{7,8}$ both branch values are given.}
+\label{tab:dev}
+\footnotesize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Dev. & & $W/L$ (\si{\micro\meter}) & $n_f$ & $I_D$ (\si{\micro\ampere}) & $\frac{g_m}{I_D}$ & Margin (mV) & $\frac{g_m}{g_{ds}}$ \\
+\midrule
+$M_{1,2}$ & n & 32/1 & 4 & 38.5 & 16.8 & 1006 & 221 \\
+$M_{0}$ & n & 32/1 & 8 & 76.9 & 12.8 & 232 & 81 \\
+$M_{3,4}$ & p & 108/1.5 & 9 & 89.0 & 9.6 & 152 & 110 \\
+$M_{5,6}$ & p & 80/1 & 10 & 50.5 & 12.5 & 611/234 & 284/154 \\
+$M_{7,8}$ & n & 20/1 & 4 & 50.5 & 12.7 & 281/659 & 107/162 \\
+$M_{9,10}$ & n & 20/1 & 4 & 50.5 & 12.5 & 172 & 72 \\
+$M_{B1}$ & n & 4/1 & 1 & 10.0 & 12.7 & 587 & 145 \\
+$M_{B2}$ & n & 4/1 & 1 & 9.9 & 12.7 & 463 & 128 \\
+$M_{B4}$ & n & 4/1 & 1 & 9.4 & 12.7 & 132 & 48 \\
+$M_{B3}$ & p & 12/1.5 & 1 & 9.9 & 9.6 & 153 & 112 \\
+$M_{B3C}$ & p & 16/1 & 2 & 9.9 & 12.6 & 739 & 317 \\
+$M_{B5}$ & p & 1/1.25 & 1 & 9.4 & 3.3 & 1006 & 271 \\
+$M_{B6}$ & p & 12/1.5 & 1 & 9.9 & 9.6 & 152 & 110 \\
+$M_{B6C}$ & p & 16/1 & 2 & 9.9 & 12.5 & 242 & 159 \\
+$M_{B7}$ & n & 1/3 & 1 & 9.9 & 3.5 & 648 & 131 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Gain Optimization}
+The baseline sizing (input pair $L=\SI{0.5}{\micro\meter}$, cascodes \SI{0.5}{\micro\meter}, current sources \SI{1}{\micro\meter}) achieved \SI{68.1}{dB}, \SI{47.5}{MHz} and \SI{82.4}{\degree}. Because $A_0$ depends on $g_m r_o$ products, the optimization varied the channel length of six device groups. Within each group, $W$ was scaled in proportion to $L$, so current densities, $g_m/I_D$ and therefore bias voltages and headroom stayed nearly constant.
+
+Fig.~\ref{fig:opt}(a) shows the one-group-at-a-time sensitivity. The PMOS cascodes $M_{5,6}$ dominate: doubling their length adds \SI{3.3}{dB}, because $R_{up}$ is the smaller of the two output resistances in \eqref{eq:gain}. The folding current sources come next, followed by the input pair and the NMOS cascodes, whose $r_o$ multiply into the same term. Lengthening the mirror $M_{9,10}$ helps little but lowers the mirror pole, costing up to \SI{16}{\degree} of phase margin. The tail and bias devices are irrelevant to gain.
+
+A combined grid search over 192 length combinations (Fig.~\ref{fig:opt}(b)) under the constraints PM $\geq\SI{70}{\degree}$ and GBW $\geq\SI{40}{MHz}$ located the knee of the gain--area trade-off at $L_{in}=1$, $L_{3,4}=1.5$, $L_{5,6}=1$, $L_{7,8}=1$ and $L_{9,10}=\SI{1}{\micro\meter}$. The best feasible point (\SI{75.6}{dB}) needs 38\,\% more area for only \SI{0.5}{dB} more gain. Two layout- and robustness-driven refinements followed (Table~\ref{tab:opt}). First, finger counts were chosen so that every mirror is built from identical unit fingers. Second, the length of the $V_{bpc}$ diode $M_{B5}$ was re-tuned from 1.0 to \SI{1.25}{\micro\meter}. Per \eqref{eq:vbpc}, this moves about \SI{60}{mV} of headroom from the bias sink $M_{B4}$ to the folding sources $M_{3,4}$, raising $g_m/g_{ds}$ of $M_{3,4}$ from 61 to 110. Longer diodes (1.5 and \SI{1.75}{\micro\meter}) add at most \SI{0.15}{dB} at tt but leave $M_{B4}$ and $M_6$ at or below the edge of saturation in the ss, \SI{125}{\celsius} corner, where $A_0$ drops to \SI{67.4}{dB} and \SI{62.6}{dB}, against \SI{71.4}{dB} for \SI{1.25}{\micro\meter}.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figs/optimization.pdf}
+\caption{Gain optimization. (a) $A_0$ versus channel length of each device group, with $W\propto L$ (dotted line: baseline). (b) Combined search: feasible points are coloured by phase margin; crosses violate PM $\geq\SI{70}{\degree}$ or GBW $\geq\SI{40}{MHz}$.}
+\label{fig:opt}
+\end{figure*}
+
+\begin{table}[t]
+\centering
+\caption{Optimization steps (tt, \SI{27}{\celsius}, schematic)}
+\label{tab:opt}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Step & $A_0$ (dB) & GBW (MHz) & PM & $\sum WL$ (\si{\micro\meter\squared})\\
+\midrule
+Baseline & 68.1 & 47.5 & $82.4^\circ$ & 322 \\
++ channel-length search & 75.1 & 49.0 & $72.7^\circ$ & 744 \\
++ unit-finger assignment & 74.6 & 49.0 & $72.7^\circ$ & 744 \\
++ $M_{B5}$ re-tune ($V_{bpc}$) & \textbf{76.1} & \textbf{49.4} & $\mathbf{72.8^\circ}$ & 744 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Pre-Layout Simulation}\label{sec:pre}
+All simulations use the xschem-generated netlist and the SKY130 ngspice models. The open-loop response is measured with the DC loop closed through a \SI{1}{GH} inductor and the AC loop opened by a \SI{10}{F} capacitor, which keeps the output at the input common mode of \SI{1.1}{V}. Fig.~\ref{fig:bode} compares the baseline and the optimized design. The optimization raised the gain by \SI{8}{dB} and lowered the \SI{-3}{dB} frequency from \SI{19}{kHz} to \SI{7.8}{kHz}, while the GBW is maintained (47.5 to \SI{49.4}{MHz}) and the phase margin stays above \SI{70}{\degree}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/bode.pdf}
+\caption{Open-loop frequency response ($C_L=\SI{2}{pF}$): baseline, optimized schematic and RC-extracted layout.}
+\label{fig:bode}
+\end{figure}
+
+\textit{Rejection.} Fig.~\ref{fig:rej} plots CMRR and PSRR versus frequency. At low frequency the schematic reaches \SI{100.4}{dB} CMRR, \SI{88.1}{dB} PSRR$^+$ and \SI{79.3}{dB} PSRR$^-$.
+
+\textit{DC range.} The small-signal open-loop gain stays above \SI{60}{dB} for outputs from 0.46 to \SI{1.31}{V}, and above $A_0-\SI{6}{dB}$ from 0.61 to \SI{1.23}{V} (Fig.~\ref{fig:dc}(a)). In unity-gain feedback the buffer follows its input with gain above 0.99 from 0.58 to \SI{1.43}{V} (Fig.~\ref{fig:dc}(b)).
+
+\textit{Transient.} With a \SI{2}{pF} load in unity-gain configuration, a \SI{100}{mV} step settles to 0.1\,\% in 16.6\,ns without overshoot. A \SI{0.5}{V} step slews at $+34.9$/$-31.3$\,V/\si{\micro\second} (Fig.~\ref{fig:tran}).
+
+\textit{Noise.} The input-referred noise (Fig.~\ref{fig:noise}) is 18.1\,nV/$\sqrt{\text{Hz}}$ in the white region, with a flicker corner near \SI{0.39}{MHz}. The integrated noise from \SI{1}{Hz} to \SI{10}{MHz} is \SI{77}{\micro\volt}$_\text{rms}$. The current sources contribute $(g_{m3}+g_{m10})/g_{m1}\approx2.3$ times the thermal noise of the input pair, the usual cost of the folded topology.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/rejection.pdf}
+\caption{CMRR and PSRR versus frequency, schematic (solid) and post-layout (dashed).}
+\label{fig:rej}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figs/dc.pdf}
+\caption{DC characteristics. (a) Open-loop small-signal gain versus output voltage; the shaded region has gain $\geq\SI{60}{dB}$. (b) Unity-gain buffer error $V_{OUT}-V_{IN}$ versus input voltage; the shaded region has buffer gain $\geq0.99$.}
+\label{fig:dc}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figs/tran.pdf}
+\caption{Unity-gain step responses with $C_L=\SI{2}{pF}$: (a) \SI{100}{mV} small-signal step; (b) \SI{0.5}{V} large-signal step.}
+\label{fig:tran}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/noise.pdf}
+\caption{Input-referred noise spectral density.}
+\label{fig:noise}
+\end{figure}
+
+\textit{PVT and mismatch.} The design was simulated at 45 corners: five process corners (tt, ss, ff, sf, fs), three temperatures (\SIlist{-40;27;125}{\celsius}) and three supplies (\SIlist{1.62;1.8;1.98}{V}). The input common mode tracks the supply ($V_{CM}=V_{DD}-\SI{0.7}{V}$), because the upper output limit is referenced to $V_{DD}$. With a fixed \SI{1.1}{V} common mode, the \SI{1.62}{V}, \SI{125}{\celsius} corners drive $M_6$ into triode and the gain falls to \SI{50.6}{dB}; lowering the common mode to \SI{0.9}{V} restores at least \SI{72}{dB} there. Across all corners the schematic keeps $A_0$ between 70.4 and \SI{78.0}{dB}, GBW between 38.5 and \SI{59.4}{MHz} and PM between 71.1 and \SI{75.0}{\degree}, at \SIrange{332}{444}{\micro\watt} (Fig.~\ref{fig:pvt}(a)). A 200-run Monte Carlo with the PDK mismatch models gives an input offset of $\sigma=\SI{2.38}{mV}$ (Fig.~\ref{fig:pvt}(b)). Common-centroid placement \cite{pelgrom} is the natural next step to reduce it further.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figs/pvt_mc.pdf}
+\caption{Robustness: (a) $A_0$ versus GBW at 45 PVT corners (filled: schematic; open: post-layout); (b) Monte Carlo input-offset distribution.}
+\label{fig:pvt}
+\end{figure*}
+
+% =====================================================================
+\section{Layout}
+\subsection{Floorplan and Generation}
+The layout (Fig.~\ref{fig:layout}) was generated by a script. Each transistor is instantiated from the PDK's parameterized magic device generator, with its own guard ring and metal-1 strapping. Devices are placed in four rows: PMOS current sources, PMOS cascodes, NMOS input pair and cascodes, and NMOS mirror and tail. The bias network sits on the left. Matched pairs ($M_{1,2}$, $M_{3,4}$, $M_{5,6}$, $M_{7,8}$, $M_{9,10}$) are placed mirror-symmetrically about the vertical axis of the core, and all PMOS devices share one merged n-well. Gate, drain, source and body terminals are strapped on metal~2. A grid-based maze router then connects all 17 nets over the devices on metal~3 (vertical) and metal~4 (horizontal) at a \SI{1}{\micro\meter} pitch. Its via sizes, pad sizes and keep-out zones were chosen to satisfy the via-enclosure, spacing and minimum-area rules of the SKY130 metal stack. The cell measures $73.8\times63.6$\,\si{\micro\meter} including the supply rails and a \SI{5}{\micro\meter} routing margin.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/layout_full.png}
+\caption{Layout ($73.8\times63.6$\,\si{\micro\meter}). Top: PMOS rows in a merged n-well (bias left, $M_{3,4}$ and $M_{5,6}$ right). Bottom: NMOS rows ($M_{7,8}$ and $M_{1,2}$; $M_{9,10}$ and $M_0$; bias left). VDD and VSS run as metal-4 rails along the top and bottom edges.}
+\label{fig:layout}
+\end{figure}
+
+\subsection{Verification}
+Magic's full SKY130 rule deck (\texttt{drc(full)}) reports zero violations. Netgen reports that the extracted netlist and the schematic \emph{match uniquely}: 20 devices (81 fingers merged by parallel reduction), 17 nets and equivalent pin lists, with no property errors. Parasitic extraction of the flattened cell (magic \texttt{extresist}, coupling capacitances included) yields 331 capacitors and 495 resistors. The largest signal-node capacitances are \SI{40}{fF} at each folding node, \SI{37}{fF} at vmir and \SI{21}{fF} at the output.
+
+\subsection{Supply-Routing Iteration}
+In the first layout, VDD and VSS were routed like signal nets, as minimum-width trees with single vias. Its RC-extracted netlist matched the schematic in gain and bandwidth but showed a systematic offset of \SI{-2.26}{mV}, CMRR of \SI{68.7}{dB} and PSRR$^+$ of \SI{66.3}{dB} (Table~\ref{tab:rails}). Shorting only the supply-net resistors restored the schematic values, which isolated the cause. The IR drops at the sources of the matched mirrors were \SIrange{0.96}{3.17}{mV} for $M_{9,10}$ and \SIrange{2.25}{3.20}{mV} for $M_{3,4}$, unequal between the two halves. At $g_{m}\approx\SI{0.63}{mS}$, a \SI{2}{mV} source-voltage difference in the $M_{9,10}$ mirror refers to roughly \SI{2}{mV} at the input. The final layout adds wide metal-4 rails along the top (VDD) and bottom (VSS) edges, routes the supplies first so that each source drops straight to its rail, and connects every supply terminal through up to three parallel via stacks. The source IR drops fell to \SIrange{0.198}{0.199}{mV} on $M_{9,10}$ and \SIrange{0.22}{0.27}{mV} on $M_{3,4}$. The remaining CMRR and PSRR$^+$ penalty against the C-only extraction (Table~\ref{tab:rails}) comes from this residual supply resistance.
+
+\begin{table}[t]
+\centering
+\caption{Effect of the supply routing (tt, \SI{27}{\celsius}, extracted)}
+\label{tab:rails}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & $V_{OS,sys}$ & CMRR & PSRR$^+$ & PSRR$^-$ \\
+\midrule
+Schematic & \SI{0.06}{mV} & 100.4\dB & 88.1\dB & 79.3\dB \\
+C-only extraction & \SI{0.06}{mV} & 100.4\dB & 88.1\dB & 79.3\dB \\
+RC, min.-width supply trees & \SI{-2.26}{mV} & 68.7\dB & 66.3\dB & 88.5\dB \\
+RC, supply rails (final) & \SI{-0.18}{mV} & 85.6\dB & 79.7\dB & 79.4\dB \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Post-Layout Simulation}\label{sec:post}
+The RC-extracted netlist was simulated with the same testbenches as the schematic (Table~\ref{tab:spec}, Figs.~\ref{fig:bode}--\ref{fig:pvt}). The \SI{40}{fF} folding-node and \SI{21}{fF} output parasitics lower the GBW by 1.6\,\% to \SI{48.6}{MHz} and the phase margin by \SI{1.2}{\degree} to \SI{71.6}{\degree}; the DC gain is unchanged at \SI{76.1}{dB}. The slew rate and noise are within 3\,\% of the schematic, and the 0.1\,\% settling time is 5\,\% shorter (15.8 against \SI{16.6}{ns}). The lower edge of the buffer input range moves from 0.58 to \SI{0.66}{V}. Across the 45 PVT corners the extracted circuit keeps $A_0$ between 70.2 and \SI{78.0}{dB}, GBW between 37.9 and \SI{58.4}{MHz} and PM between 69.9 and \SI{73.8}{\degree}. Monte Carlo on the extracted netlist (per-finger mismatch) gives $\sigma_{V_{OS}}=\SI{2.25}{mV}$ with a mean of \SI{0.31}{mV}. Table~\ref{tab:pvt} summarizes the corner results.
+
+\begin{table}[t]
+\centering
+\caption{PVT summary over 45 corners (min--max)}
+\label{tab:pvt}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & Schematic & Post-layout (RC) \\
+\midrule
+$A_0$ (dB) & 70.4--78.0 & 70.2--78.0 \\
+GBW (MHz) & 38.5--59.4 & 37.9--58.4 \\
+PM ($^\circ$) & 71.1--75.0 & 69.9--73.8 \\
+Power (\si{\micro\watt}) & 332--444 & 332--443 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Conclusion}
+A single-stage NMOS-input folded-cascode OTA with a complete bias network was designed, optimized, laid out and verified in SKY130 using only open-source tools. A length-scaling optimization raised the DC gain by \SI{8}{dB} to \SI{76.1}{dB} without sacrificing bandwidth or stability. After RC extraction the DRC- and LVS-clean layout meets every target at the nominal corner. Across 45 PVT corners the gain and phase margin stay within target, while the GBW falls to \SI{37.9}{MHz}, below the \SI{40}{MHz} target, in five of the 45 corners, all at \SI{125}{\celsius}. The post-layout analysis showed that supply-routing resistance, not capacitive parasitics, is the main layout-induced degradation in this cascode design, and that dedicated low-resistance rails largely remove it. Possible improvements are common-centroid placement of the input pair and mirrors with dummy devices to reduce mismatch and gradient sensitivity, higher-$V_{DS,sat}$ current sources to cut flicker and thermal noise, and an on-chip constant-$g_m$ reference to replace the external \SI{10}{\micro\ampere} current.
+
+% =====================================================================
+\begin{thebibliography}{10}
+\bibitem{razavi} B. Razavi, \emph{Design of Analog CMOS Integrated Circuits}, 2nd ed. New York, NY, USA: McGraw-Hill, 2017.
+\bibitem{johns_martin} D. A. Johns and K. Martin, \emph{Analog Integrated Circuit Design}. New York, NY, USA: Wiley, 1997.
+\bibitem{allen} P. E. Allen and D. R. Holberg, \emph{CMOS Analog Circuit Design}, 3rd ed. New York, NY, USA: Oxford Univ. Press, 2012.
+\bibitem{choi1983} T. C. Choi, R. T. Kaneshiro, R. W. Brodersen, P. R. Gray, W. B. Jett, and M. Wilcox, ``High-frequency CMOS switched-capacitor filters for communications application,'' \emph{IEEE J. Solid-State Circuits}, vol. SC-18, no. 6, pp. 652--664, Dec. 1983.
+\bibitem{silveira} F. Silveira, D. Flandre, and P. G. A. Jespers, ``A $g_m/I_D$ based methodology for the design of CMOS analog circuits and its application to the synthesis of a silicon-on-insulator micropower OTA,'' \emph{IEEE J. Solid-State Circuits}, vol. 31, no. 9, pp. 1314--1319, Sep. 1996.
+\bibitem{pelgrom} M. J. M. Pelgrom, A. C. J. Duinmaijer, and A. P. G. Welbers, ``Matching properties of MOS transistors,'' \emph{IEEE J. Solid-State Circuits}, vol. 24, no. 5, pp. 1433--1440, Oct. 1989.
+\bibitem{sky130} SkyWater Technology and Google, ``SkyWater SKY130 open source PDK.'' [Online]. Available: https://github.com/google/skywater-pdk
+\bibitem{iicosic} Institute for Integrated Circuits and Quantum Computing, Johannes Kepler University Linz, ``IIC-OSIC-TOOLS.'' [Online]. Available: https://github.com/iic-jku/IIC-OSIC-TOOLS
+\bibitem{xschem} S. Schippers, ``Xschem: schematic capture and netlisting EDA tool.'' [Online]. Available: https://xschem.sourceforge.io
+\bibitem{ngspice} ``Ngspice: open source mixed-signal circuit simulator.'' [Online]. Available: https://ngspice.sourceforge.io
+\bibitem{magic} J. K. Ousterhout, G. T. Hamachi, R. N. Mayo, W. S. Scott, and G. S. Taylor, ``Magic: A VLSI layout system,'' in \emph{Proc. 21st Design Automation Conf.}, 1984, pp. 152--159.
+\bibitem{netgen} R. T. Edwards, ``Netgen: netlist comparison (LVS) tool,'' Open Circuit Design. [Online]. Available: http://opencircuitdesign.com/netgen
+\end{thebibliography}
+
+\end{document}
