@@ -1,7 +1,8 @@
 # Digital flow: RTL to GDS
 
 Checked on IIC-OSIC-TOOLS 2026.11 (LibreLane 3.1): an 8-bit counter in sky130A went from RTL to a
-DRC/LVS-clean GDS in about 80 s with the commands below.
+DRC/LVS-clean GDS in about 80 s with the commands below. For a complete worked example (kit scripts,
+multi-corner timing closure, gate-level simulation, report) use the **iic-osic-digital-flow** skill.
 
 ## Project skeleton
 ```

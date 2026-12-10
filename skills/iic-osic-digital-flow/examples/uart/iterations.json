@@ -1,0 +1,171 @@
+[
+ {
+  "run": "run1",
+  "cells": 2437,
+  "area": 21543.2,
+  "setup_ws": -0.5366853779959786,
+  "setup_tns": -1.3612498180621968,
+  "hold_ws": 0.11189088861032159,
+  "setup_vio": 8,
+  "slew_vio": 555,
+  "fanout_vio": 45,
+  "diodes": 487,
+  "drc": 0,
+  "lvs": 0,
+  "pnr_corners": null,
+  "excluded": null,
+  "heuristic_diodes": true
+ },
+ {
+  "run": "run2",
+  "cells": 2437,
+  "area": 21543.2,
+  "setup_ws": -0.5366853779959786,
+  "setup_tns": -1.3612498180621968,
+  "hold_ws": 0.11189088861032159,
+  "setup_vio": 8,
+  "slew_vio": 555,
+  "fanout_vio": 45,
+  "diodes": 487,
+  "drc": 0,
+  "lvs": 0,
+  "pnr_corners": [
+   "nom_tt_025C_1v80",
+   "nom_ss_100C_1v60",
+   "nom_ff_n40C_1v95"
+  ],
+  "excluded": null,
+  "heuristic_diodes": true
+ },
+ {
+  "run": "run3",
+  "cells": 2448,
+  "area": 20797.4,
+  "setup_ws": 0.08938272597285793,
+  "setup_tns": 0,
+  "hold_ws": 0.10485751452810135,
+  "setup_vio": 0,
+  "slew_vio": 375,
+  "fanout_vio": 43,
+  "diodes": 450,
+  "drc": 0,
+  "lvs": 0,
+  "pnr_corners": [
+   "nom_tt_025C_1v80",
+   "nom_ss_100C_1v60",
+   "nom_ff_n40C_1v95"
+  ],
+  "excluded": [
+   "sky130_fd_sc_hd__clkdlybuf4s*",
+   "sky130_fd_sc_hd__dlygate*",
+   "sky130_fd_sc_hd__dlymetal*"
+  ],
+  "heuristic_diodes": true
+ },
+ {
+  "run": "run4",
+  "cells": 2044,
+  "area": 19841.5,
+  "setup_ws": 0.0905364697726785,
+  "setup_tns": 0,
+  "hold_ws": 0.11204332223591373,
+  "setup_vio": 0,
+  "slew_vio": 54,
+  "fanout_vio": 0,
+  "diodes": 24,
+  "drc": 0,
+  "lvs": 0,
+  "pnr_corners": [
+   "nom_tt_025C_1v80",
+   "nom_ss_100C_1v60",
+   "nom_ff_n40C_1v95"
+  ],
+  "excluded": [
+   "sky130_fd_sc_hd__clkdlybuf4s*",
+   "sky130_fd_sc_hd__dlygate*",
+   "sky130_fd_sc_hd__dlymetal*"
+  ],
+  "heuristic_diodes": false
+ },
+ {
+  "run": "run5",
+  "cells": 2074,
+  "area": 19987.9,
+  "setup_ws": 0.09029222070035313,
+  "setup_tns": 0,
+  "hold_ws": 0.11032369774443754,
+  "setup_vio": 0,
+  "slew_vio": 13,
+  "fanout_vio": 0,
+  "diodes": 25,
+  "drc": 0,
+  "lvs": 0,
+  "pnr_corners": [
+   "nom_tt_025C_1v80",
+   "max_ss_100C_1v60",
+   "min_ff_n40C_1v95"
+  ],
+  "excluded": [
+   "sky130_fd_sc_hd__clkdlybuf4s*",
+   "sky130_fd_sc_hd__dlygate*",
+   "sky130_fd_sc_hd__dlymetal*"
+  ],
+  "heuristic_diodes": false
+ },
+ {
+  "run": "run6",
+  "cells": 2047,
+  "area": 20005.4,
+  "setup_ws": 0.028163250306782385,
+  "setup_tns": 0,
+  "hold_ws": 0.09466971918795176,
+  "setup_vio": 0,
+  "slew_vio": 0,
+  "fanout_vio": 0,
+  "diodes": 24,
+  "drc": 0,
+  "lvs": 0,
+  "pnr_corners": [
+   "nom_tt_025C_1v80",
+   "max_ss_100C_1v60",
+   "min_ff_n40C_1v95"
+  ],
+  "excluded": [
+   "sky130_fd_sc_hd__clkdlybuf4s*",
+   "sky130_fd_sc_hd__dlygate*",
+   "sky130_fd_sc_hd__dlymetal*",
+   "sky130_fd_sc_hd__buf_1",
+   "sky130_fd_sc_hd__clkbuf_1",
+   "sky130_fd_sc_hd__*_0"
+  ],
+  "heuristic_diodes": false
+ },
+ {
+  "run": "run7",
+  "cells": 2140,
+  "area": 20831.2,
+  "setup_ws": 1.1494041599391775,
+  "setup_tns": 0,
+  "hold_ws": 0.11067214125057079,
+  "setup_vio": 0,
+  "slew_vio": 0,
+  "fanout_vio": 0,
+  "diodes": 24,
+  "drc": 0,
+  "lvs": 0,
+  "pnr_corners": [
+   "nom_tt_025C_1v80",
+   "max_ss_100C_1v60",
+   "min_ff_n40C_1v95"
+  ],
+  "excluded": [
+   "sky130_fd_sc_hd__clkdlybuf4s*",
+   "sky130_fd_sc_hd__dlygate*",
+   "sky130_fd_sc_hd__dlymetal*",
+   "sky130_fd_sc_hd__buf_1",
+   "sky130_fd_sc_hd__clkbuf_1",
+   "sky130_fd_sc_hd__*_0"
+  ],
+  "heuristic_diodes": false
+ }
+]

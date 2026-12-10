@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Copy the analog example kits into the running IIC-OSIC-TOOLS container (host side, uses `docker cp`).
+"""Copy the analog and digital example kits into the running IIC-OSIC-TOOLS container (host side, uses `docker cp`).
 
   /foss/designs/_iic_flow_kit     single-ended kit          (scripts/kit)
   /foss/designs/_iic_flow_kit_fd  fully differential kit    (scripts/kit + scripts/kit_fd overlay)
+  /foss/designs/_iic_digital_kit  digital RTL-to-GDS kit    (iic-osic-digital-flow/scripts/kit)
 
 Afterwards, inside the container (or through Claude):
   bash /foss/designs/_iic_flow_kit_fd/scripts/new_project.sh /foss/designs/_iic_flow_kit_fd /foss/designs/<proj> <cell>
@@ -11,6 +12,9 @@ usage: python install/deploy_kit.py [--container NAME] [--docker EXE] [--dry-run
 """
 import argparse, shutil, subprocess, sys, tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import setup  # noqa: E402  (install/setup.py: build_kits)
 
 REPO = Path(__file__).resolve().parent.parent
 SKILL = REPO / "skills" / "iic-osic-analog-flow"
@@ -38,17 +42,12 @@ def main():
     a = ap.parse_args()
     cont = a.container or (None if a.dry_run else find_container(a.docker)) or "<container>"
     with tempfile.TemporaryDirectory() as tmp:
-        se = Path(tmp) / "_iic_flow_kit"
-        fd = Path(tmp) / "_iic_flow_kit_fd"
-        shutil.copytree(SKILL / "scripts" / "kit", se)
-        shutil.copytree(SKILL / "scripts" / "kit", fd)
-        shutil.copytree(SKILL / "scripts" / "kit_fd", fd, dirs_exist_ok=True)
-        for kit in (se, fd):
+        for kit in setup.build_kits(tmp):
             run([a.docker, "exec", "-u", "0", cont, "rm", "-rf", f"/foss/designs/{kit.name}"], a.dry_run, check=False)
             run([a.docker, "cp", str(kit), f"{cont}:/foss/designs/{kit.name}"], a.dry_run)
             run([a.docker, "exec", "-u", "0", cont, "chown", "-R", "1000:1000", f"/foss/designs/{kit.name}"],
                 a.dry_run, check=False)
-    print(f"kits deployed to {cont}:/foss/designs/_iic_flow_kit and _iic_flow_kit_fd")
+    print(f"kits deployed to {cont}:/foss/designs/_iic_flow_kit, _iic_flow_kit_fd, _iic_digital_kit")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,8 @@
 # MCP, container and flow-level errors
 
-Entries marked **(seen)** occurred in real sessions. Tool-specific analog errors (ngspice, xschem,
-magic, netgen, LaTeX) are in the iic-osic-analog-flow skill's `references/troubleshooting.md`.
+Entries marked **(seen)** occurred in real sessions. Tool-specific errors are in the example skills'
+`references/troubleshooting.md`: iic-osic-analog-flow (ngspice, xschem, magic, netgen, LaTeX) and
+iic-osic-digital-flow (LibreLane, Yosys, OpenROAD, Icarus, Verilator, timing closure).
 
 ## MCP / container
 | message or symptom | meaning | fix |

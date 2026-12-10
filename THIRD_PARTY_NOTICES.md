@@ -42,9 +42,9 @@ apply to design data derived from a PDK.
 | ICsprout **ics55** | preview release for education and research tapeouts; **commercial mass production prohibited**; DRC/LVS decks are not foundry sign-off | see `ics55/libs.tech/klayout/tech/LICENSE.icsprout55-openpdk` in the container |
 | ASU/Arm **asap7** | BSD-3-Clause (BSIM-CMG model ECL-2.0, KLayout DRC deck BSD-2-Clause) | predictive, not manufacturable; Calibre decks are not redistributable and not included |
 
-The reference designs (schematics, symbols, testbenches, scripts and the example report) were made
-by the author of this repository with the sky130A PDK. They reference sky130 device and model names
-but contain no PDK files.
+The reference designs (analog schematics, symbols and testbenches; the UART RTL and testbench; scripts,
+example reports and layout renders) were made by the author of this repository with the sky130A PDK.
+They reference sky130 device, model and standard-cell names but contain no PDK files.
 
 ## Trademarks
 SkyWater, GlobalFoundries, IHP, ICsprout, Arm, Docker and Claude are trademarks of their owners. This

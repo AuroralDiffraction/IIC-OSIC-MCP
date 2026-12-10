@@ -1,7 +1,7 @@
 # Distribution: repository, installers, packaging
 
-This skill ships in the **iic-osic-mcp** repository together with the generic MCP server and the
-generic `iic-osic-tools` skill. The repository is also a Claude Code plugin and its own marketplace.
+This skill ships in the **IIC-OSIC-MCP** repository together with the generic MCP server, the
+generic `iic-osic-tools` skill and the `iic-osic-digital-flow` example skill. The repository is also a Claude Code plugin and its own marketplace.
 
 ## Repository layout
 ```
@@ -12,11 +12,13 @@ iic-osic-mcp/                          repo root = plugin root = marketplace roo
 ├── server/iic_osic_mcp.py             the MCP server (single source of truth)
 ├── skills/iic-osic-tools/             generic skill (the server is added to its .skill package)
 ├── skills/iic-osic-analog-flow/       THIS SKILL (SKILL.md, references/, scripts/kit*, assets/, examples/)
+├── skills/iic-osic-digital-flow/      example digital flow (LibreLane kit, report template, UART example)
 ├── install/install.sh, install.ps1    one-line installers (quick, or --interactive / -Interactive)
 ├── install/setup.py                   cross-platform core: container, MCP registration, skills, kits, check
 ├── install/package_skill.py           dist/<skill>.skill for each skill; --install-claude-code
-├── install/deploy_kit.py              docker cp the kits into the container (_iic_flow_kit[_fd])
-├── docs/examples/telescopic-ota/      walkthrough + report of the reference workflow
+├── install/deploy_kit.py              docker cp the kits into the container (_iic_flow_kit[_fd], _iic_digital_kit)
+├── docs/examples/                     uart/, telescopic-ota/, folded-cascode-opamp/: walkthroughs + reports
+├── docs/assets/                       README banner + make_banner.py
 ├── .github/workflows/check.yml        compile, JSON, shell/PowerShell syntax, front matter, handshake, dry run
 └── README.md, LICENSE (MIT), THIRD_PARTY_NOTICES.md, CHANGELOG.md
 ```
@@ -30,7 +32,7 @@ release. `claude plugin validate .` is the authoritative check.
 |---|---|
 | any (recommended) | one-line `install.sh` / `install.ps1`, or `python install/setup.py [--interactive]` from a clone |
 | Claude Code (plugin) | `/plugin marketplace add AuroralDiffraction/IIC-OSIC-MCP`, `/plugin install iic-osic-mcp@iic-osic-mcp` |
-| claude.ai / Claude Desktop skills | upload `dist/iic-osic-tools.skill` and `dist/iic-osic-analog-flow.skill` (Settings → Capabilities → Skills) |
+| claude.ai / Claude Desktop skills | upload `dist/iic-osic-tools.skill`, `dist/iic-osic-analog-flow.skill` and `dist/iic-osic-digital-flow.skill` (Settings → Capabilities → Skills) |
 | container kits | `setup.py --deploy-kits` or `python install/deploy_kit.py` (optional: Claude can write the kit itself) |
 
 ## Releasing a new version

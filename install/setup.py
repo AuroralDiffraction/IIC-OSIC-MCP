@@ -14,7 +14,7 @@ Stages (each can be skipped):
                     (claude_desktop_config.json, merged, backup kept) and/or Claude Code (`claude mcp add`)
   4. skills         package dist/<skill>.skill for upload (claude.ai / Claude Desktop) and install the
                     skills for Claude Code (~/.claude/skills)
-  5. kits           (optional) copy the analog example kits into the container
+  5. kits           (optional) copy the analog and digital example kits into the container
   6. check          run the server's self-check against the container
 
 Standard library only. Runs on Windows, macOS and Linux. Writes nothing with --dry-run.
@@ -412,19 +412,25 @@ def stage_skills(ui, a):
 
 # ---------------------------------------------------------------- 5. kits, 6. check
 
+def build_kits(tmp):
+    """Assemble the example kits in tmp: analog single-ended, analog fully differential, digital."""
+    analog, digital = SKILLS_DIR / "iic-osic-analog-flow", SKILLS_DIR / "iic-osic-digital-flow"
+    se, fd, dg = Path(tmp) / "_iic_flow_kit", Path(tmp) / "_iic_flow_kit_fd", Path(tmp) / "_iic_digital_kit"
+    shutil.copytree(analog / "scripts" / "kit", se)
+    shutil.copytree(analog / "scripts" / "kit", fd)
+    shutil.copytree(analog / "scripts" / "kit_fd", fd, dirs_exist_ok=True)
+    shutil.copytree(digital / "scripts" / "kit", dg)
+    return [se, fd, dg]
+
+
 def stage_kits(ui, a, docker, container):
-    ui.head(5, "Analog example kits")
-    if not (a.deploy_kits or ui.yes("copy the analog example kits into the container "
-                                    "(/foss/designs/_iic_flow_kit, _iic_flow_kit_fd)?", False)):
+    ui.head(5, "Example kits")
+    if not (a.deploy_kits or ui.yes("copy the example kits into the container (/foss/designs/"
+                                    "_iic_flow_kit, _iic_flow_kit_fd, _iic_digital_kit)?", False)):
         ui.info("skipped (the agent can write the kit files itself when needed; --deploy-kits to include)")
         return
-    skill = SKILLS_DIR / "iic-osic-analog-flow"
     with tempfile.TemporaryDirectory() as tmp:
-        se, fd = Path(tmp) / "_iic_flow_kit", Path(tmp) / "_iic_flow_kit_fd"
-        shutil.copytree(skill / "scripts" / "kit", se)
-        shutil.copytree(skill / "scripts" / "kit", fd)
-        shutil.copytree(skill / "scripts" / "kit_fd", fd, dirs_exist_ok=True)
-        for kit in (se, fd):
+        for kit in build_kits(tmp):
             act(ui, [docker, "exec", "-u", "0", container, "rm", "-rf", f"/foss/designs/{kit.name}"], capture=True)
             act(ui, [docker, "cp", str(kit), f"{container}:/foss/designs/{kit.name}"], capture=True)
             act(ui, [docker, "exec", "-u", "0", container, "chown", "-R", "1000:1000", f"/foss/designs/{kit.name}"], capture=True)
@@ -487,7 +493,7 @@ def main():
     ap.add_argument("--no-container", action="store_true", help="skip pulling/creating/starting the container")
     ap.add_argument("--no-mcp", action="store_true", help="skip the MCP registration")
     ap.add_argument("--no-skills", action="store_true", help="skip packaging/installing the skills")
-    ap.add_argument("--deploy-kits", action="store_true", help="copy the analog example kits into the container")
+    ap.add_argument("--deploy-kits", action="store_true", help="copy the analog and digital example kits into the container")
     ap.add_argument("--client", default="auto", choices=["auto", "desktop", "code", "all", "none"],
                     help="Claude client(s) the installer registers itself (default: those found); other AI tools: --print-config")
     ap.add_argument("--engine", default="docker", choices=["docker", "podman"])

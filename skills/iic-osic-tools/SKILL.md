@@ -1,6 +1,6 @@
 ---
 name: iic-osic-tools
-description: Drive the open-source IC design tools in the user's IIC-OSIC-TOOLS Docker container through the iic-osic-tools MCP server (environment, run_command, start_job, job_status, stop_job, write_file, read_file, view_image, launch_gui, screenshot) for agentic, end-to-end analog, digital and mixed-signal IC design on open PDKs (sky130A, gf180mcuD, ihp-sg13g2, ihp-sg13cmos5l, ics55, asap7). Covers PDK selection, xschem/ngspice/Xyce simulation, magic/KLayout layout, DRC, netgen/KLayout LVS, parasitic extraction, RTL simulation (Icarus, Verilator, cocotb), Yosys synthesis, LibreLane/OpenROAD RTL-to-GDS, long jobs and getting results out. Use it whenever the user mentions IIC-OSIC-TOOLS, an open PDK, or one of these tools, asks to design, simulate, synthesize, lay out or verify a circuit or chip with open-source tools, or needs to set up or troubleshoot the MCP connection. For a worked analog example (OTA/op amp from gm/Id sizing to post-layout report) also load iic-osic-analog-flow.
+description: Drive the open-source IC design tools in the user's IIC-OSIC-TOOLS Docker container through the iic-osic-tools MCP server (environment, run_command, start_job, job_status, stop_job, write_file, read_file, view_image, launch_gui, screenshot) for agentic, end-to-end analog, digital and mixed-signal IC design on open PDKs (sky130A, gf180mcuD, ihp-sg13g2, ihp-sg13cmos5l, ics55, asap7). Covers PDK selection, xschem/ngspice/Xyce simulation, magic/KLayout layout, DRC, netgen/KLayout LVS, parasitic extraction, RTL simulation (Icarus, Verilator, cocotb), Yosys synthesis, LibreLane/OpenROAD RTL-to-GDS, long jobs and getting results out. Use it whenever the user mentions IIC-OSIC-TOOLS, an open PDK, or one of these tools, asks to design, simulate, synthesize, lay out or verify a circuit or chip with open-source tools, or needs to set up or troubleshoot the MCP connection. Worked examples: iic-osic-analog-flow (OTA, sizing to post-layout) and iic-osic-digital-flow (UART, RTL to sign-off GDS).
 ---
 
 # Open-source IC design in IIC-OSIC-TOOLS via MCP
@@ -101,7 +101,10 @@ render.
 ```bash
 librelane --manual-pdk --pdk "$PDK" --pdk-root "$PDK_ROOT" config.json   # inside the container
 ```
-`--manual-pdk` matters: the container's PDKs are pre-installed, not managed by ciel.
+`--manual-pdk` matters: the container's PDKs are pre-installed, not managed by ciel. A complete
+worked example with reusable scripts (lint, self-checking testbench, gate-level simulation, LibreLane
+config template, timing diagnosis, multi-corner closure, report): the **iic-osic-digital-flow** skill
+(UART controller in sky130A, clean at nine sign-off corners).
 
 **Mixed-signal**: design the analog macro to a GDS + LEF + a Verilog behavioural/blackbox model,
 harden the digital part with LibreLane, and integrate the macro (`MACROS` in the LibreLane config),
@@ -127,3 +130,4 @@ and its power straps compatible with the PDN.
 - `references/digital-flow.md`: RTL simulation, synthesis, LibreLane configuration and results.
 - `references/troubleshooting.md`: MCP, container and flow-level errors.
 - `scripts/decode_screenshot.py`: decodes data shown on screen by `show_data.py` (screenshot channel).
+- Worked examples: the **iic-osic-analog-flow** and **iic-osic-digital-flow** skills.

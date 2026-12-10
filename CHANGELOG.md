@@ -22,6 +22,12 @@
   Windsurf, Gemini CLI, Cline, VS Code (`servers` format), OpenAI Codex (`config.toml`) and Claude;
   `setup.py --print-config` prints the entries with the user's paths filled in.
 - `docs/examples/folded-cascode-opamp/`: second example page with its report PDF.
+- New example skill `iic-osic-digital-flow`: Verilog RTL to sign-off-clean GDS on sky130A with
+  LibreLane (kit: lint + self-checking Icarus simulation, gate-level simulation, config template,
+  timing diagnosis, run comparison, layout render, VCD plots, report data and template). UART
+  reference design and walkthrough in `docs/examples/uart/` with report, layout render and waveform.
+  Its kit is deployed as `/foss/designs/_iic_digital_kit` by `--deploy-kits`.
+- README banner (`docs/assets/banner.png`, rendered from the UART layout by `make_banner.py`).
 - `THIRD_PARTY_NOTICES.md`: licensing of IIC-OSIC-TOOLS (Apache-2.0, not redistributed), the tools
   and the PDKs. LaTeX build leftovers removed from the report template.
 

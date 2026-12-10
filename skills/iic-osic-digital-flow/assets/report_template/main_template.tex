@@ -1,0 +1,328 @@
+﻿\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage[per-mode=symbol]{siunitx}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,calc}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\sisetup{range-phrase=--, range-units=single}
+
+\begin{document}
+
+\title{A UART Controller with Configurable Baud Rate and FIFO Buffers: RTL-to-GDS Implementation in SKY130 with an Open-Source Flow}
+
+\author{\IEEEauthorblockN{<<author>>}}
+
+\maketitle
+
+\begin{abstract}
+This report describes the design, verification and physical implementation of a universal asynchronous receiver-transmitter (UART) controller in the SkyWater SKY130 \SI{130}{nm} process. The controller has a 16-bit runtime-programmable baud divisor with 16$\times$ oversampling, <<fifo_depth>>-entry transmit and receive FIFOs, optional even or odd parity, one or two stop bits, sticky error flags, an internal loopback mode and a maskable interrupt, all behind a five-register bus interface. A self-checking testbench with <<checks>> checks passes on the RTL and on the final post-route gate-level netlist. Back-to-back frames are received intact for sender rate errors from <<tol_lo>>\,\% to +<<tol_hi>>\,\%. The design was taken from RTL to GDSII with LibreLane <<v_librelane>> (Yosys, OpenROAD, Magic, KLayout, Netgen) inside the IIC-OSIC-TOOLS container. Seven flow iterations closed timing at \SI{100}{MHz} across all nine process, voltage, temperature and RC-extraction corners. The worst setup slack is \SI{<<ws_setup>>}{ns} and the worst hold slack \SI{<<ws_hold>>}{ns}, with no slew, capacitance or fanout violations. The macro measures $<<die_w>>\times<<die_h>>$\,\si{\micro\meter} with <<cells_logic>> standard cells (<<ffs>> flip-flops) at <<util>>\,\% utilization. It is DRC clean in both Magic and KLayout, LVS matched, free of antenna violations and dissipates \SI{<<p_total>>}{mW} at the typical corner.
+\end{abstract}
+
+\begin{IEEEkeywords}
+UART, FIFO, baud-rate generator, digital design, RTL-to-GDS, SKY130, LibreLane, OpenROAD, open-source EDA, static timing analysis.
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Introduction}
+The UART remains the most common low-pin-count serial link in embedded systems: it carries debug consoles, boot loaders, GPS and modem traffic, and it needs no shared clock. A UART peripheral for a system-on-chip should decouple the processor from the bit rate. Here that means a programmable baud generator, FIFOs that absorb bursts and reduce interrupt load, and error reporting that lets software recover from line noise or a rate mismatch.
+
+This work implements such a controller and takes it through a complete open-source digital flow: RTL lint and simulation (Verilator, Icarus Verilog), logic synthesis (Yosys \cite{yosys}), floorplanning, placement, clock-tree synthesis and routing (OpenROAD \cite{openroad}), parasitic extraction and multi-corner static timing analysis (OpenRCX, OpenSTA), and physical sign-off (Magic \cite{magic}, KLayout \cite{klayout}, Netgen \cite{netgen}). LibreLane \cite{librelane} orchestrates the flow, the target is the open SKY130 PDK \cite{sky130}, and everything runs inside the IIC-OSIC-TOOLS container \cite{iicosic}. The report documents the design itself and the timing-closure iterations, with the cause of each problem and the fix that removed it.
+
+% =====================================================================
+\section{Architecture}
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize, >=Stealth,
+  blk/.style={draw, rounded corners=1pt, minimum height=8mm, minimum width=17mm, align=center, fill=blue!4},
+  reg/.style={draw, minimum height=22mm, minimum width=15mm, align=center, fill=gray!8}]
+\node[reg] (regs) {Register\\file\\[2pt]\scriptsize CTRL\\\scriptsize BAUD\\\scriptsize STATUS};
+\node[blk, right=10mm of regs, yshift=9mm] (txf) {TX FIFO\\\scriptsize <<fifo_depth>>$\times$8};
+\node[blk, right=10mm of regs, yshift=-9mm] (rxf) {RX FIFO\\\scriptsize <<fifo_depth>>$\times$8};
+\node[blk, right=8mm of txf] (tx) {TX FSM\\\scriptsize shift, parity};
+\node[blk, right=8mm of rxf] (rx) {RX FSM\\\scriptsize 16$\times$ sample,\\\scriptsize majority vote};
+\node[blk, below=5mm of regs, minimum width=15mm] (bg) {Baud gen.\\\scriptsize $f_{clk}/\mathrm{DIV}$};
+\node[draw, circle, inner sep=1pt, right=6mm of tx] (mux) {\scriptsize LB};
+\draw[->] (regs.east |- txf) -- node[above]{\scriptsize wdata} (txf);
+\draw[->] (rxf) -- node[above]{\scriptsize rdata} (regs.east |- rxf);
+\draw[->] (txf) -- (tx);
+\draw[->] (rx) -- (rxf);
+\draw[->] (tx) -- (mux);
+\draw[->] (mux.east) -- ++(6mm,0) node[right]{txd};
+\draw[<-] (rx.east) -- ++(12mm,0) node[right]{rxd};
+\draw[->, dashed] (mux.south) |- ($(rx.east)+(4mm,0)$);
+\draw[->] (bg.east) -| node[pos=0.25, below]{\scriptsize tick16} ($(rx.south)+(-4mm,0)$);
+\draw[->] ($(bg.east)+(30mm,0)$) |- ($(tx.west)+(0,-2.5mm)$);
+\draw[<->] (regs.west) -- ++(-7mm,0) node[left, align=right]{\scriptsize addr, we, re\\\scriptsize wdata, rdata};
+\draw[->] (regs.north) -- ++(0,5mm) node[above]{irq};
+\end{tikzpicture}}
+\caption{Block diagram. LB: internal loopback multiplexer (txd held at idle while looped back).}
+\label{fig:block}
+\end{figure}
+
+Fig.~\ref{fig:block} shows the structure. The register bus is synchronous and single-cycle. Writes take effect at the clock edge, and read data is a combinational function of the address, so a read completes in the same cycle (Table~\ref{tab:regs}). A read of DATA with the read strobe asserted pops the RX FIFO.
+
+\begin{table}[t]
+\centering
+\caption{Register map (16-bit, word addressed)}
+\label{tab:regs}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}clp{5.6cm}@{}}
+\toprule
+Addr & Name & Contents \\
+\midrule
+0 & DATA & W: push into TX FIFO (ignored when full); R: RX FIFO head, popped when \texttt{re}=1 \\
+1 & STATUS & tx\_empty, tx\_full, rx\_empty, rx\_full, tx\_busy, overrun$^*$, frame\_err$^*$, parity\_err$^*$, rx\_count ($^*$sticky, write 1 to clear) \\
+2 & CTRL & tx\_en, rx\_en, parity\_en, parity\_odd, stop2, loopback, irq\_rx\_en, irq\_tx\_en, tx\_flush, rx\_flush (self-clearing) \\
+3 & BAUD & divisor DIV, reset value <<default_div>> \\
+4 & LEVEL & tx\_count, rx\_count \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Baud-rate generator}
+A single generator produces a one-cycle tick at 16 times the bit rate, shared by both directions:
+\begin{equation}
+f_\text{tick} = \frac{f_{clk}}{\mathrm{DIV}},\qquad \text{baud} = \frac{f_{clk}}{16\,\mathrm{DIV}},\quad 1 \le \mathrm{DIV} \le 65535.
+\label{eq:baud}
+\end{equation}
+At \SI{100}{MHz} this spans \SI{95.4}{baud} to \SI{6.25}{Mbaud}. The generator is a down-counter that reloads from a registered copy of $\mathrm{DIV}-1$. Its timing path is therefore a 16-bit zero detect and decrement. The first version used an up-counter compared against $\mathrm{DIV}-1$ and put a subtractor and a magnitude comparator in series; that path limited the slow corner (Section~\ref{sec:closure}). A write to BAUD restarts the counter, so a new rate applies immediately. Table~\ref{tab:baud} lists the divisors and rate errors for common baud rates. The receiver tolerates about $\pm$4\,\% (Section~\ref{sec:verif}). Allowing half of that for this end leaves $\pm$2\,\%, which <<baud_ok>>. At high rates the integer divisor with 16$\times$ oversampling is coarse: <<baud_bad>>.
+
+\begin{table}[t]
+\centering
+\caption{Baud divisors and rate errors, Eq.~(\ref{eq:baud})}
+\label{tab:baud}
+\footnotesize
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{$f_{clk}=\SI{50}{MHz}$} & \multicolumn{2}{c}{$f_{clk}=\SI{100}{MHz}$} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Baud & DIV & error & DIV & error \\
+\midrule
+<<baud_rows>>
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{FIFOs}
+Both FIFOs are synchronous, first-word-fall-through buffers of $2^{\text{AW}}$ entries (AW = <<fifo_aw>>, set by the \texttt{FIFO\_AW} parameter). Each has binary read and write pointers and an occupancy counter that drives the empty, full and level flags. A write to a full FIFO and a read from an empty one are ignored. A received byte that finds the RX FIFO full sets the sticky overrun flag. The storage synthesizes to <<edff>> enable flip-flops (\texttt{edfxtp}), with a 16:1 read multiplexer per bit.
+
+\subsection{Transmitter and receiver}
+The transmitter pops a byte when the TX FIFO is not empty and sends a start bit, eight data bits LSB first, an optional parity bit and one or two stop bits. Each bit lasts 16 ticks. The receiver synchronizes \texttt{rxd} with two flip-flops. A low level in idle starts a frame, and the start bit is validated at its middle: if the majority of samples 7, 8 and 9 is high, the receiver treats it as a glitch and returns to idle. Every bit is then decided by a 3-of-3 majority vote of samples 7--9. The stop bit is checked in the middle of its period, which flags a frame error and lets the receiver catch the next start bit even when the sender runs fast. Parity and frame errors are stored as sticky flags. The interrupt is \texttt{(irq\_rx\_en $\wedge$ (rx data $\vee$ error)) $\vee$ (irq\_tx\_en $\wedge$ tx\_empty)}.
+
+% =====================================================================
+\section{Verification}
+\label{sec:verif}
+Verilator \cite{verilator} lint (\texttt{-Wall}) reports no warnings. A self-checking Icarus Verilog \cite{iverilog} testbench drives the bus and contains a serial line model: a frame generator for \texttt{rxd} with error injection and a decoder on \texttt{txd} that checks every start, data, parity and stop bit against a queue of expected bytes. Table~\ref{tab:tests} lists the ten tests.
+
+\begin{table}[t]
+\centering
+\caption{Testbench (<<checks>> checks, <<frames>> TX frames decoded)}
+\label{tab:tests}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lp{6.9cm}@{}}
+\toprule
+T1 & reset values of STATUS, CTRL, BAUD \\
+T2 & TX 8N1 at DIV=27; fill TX FIFO to full, write to a full FIFO is dropped; bit time \\
+T3 & RX 8N1, 16 bytes, rx\_full, 17th byte sets overrun, drain, W1C clear \\
+T4 & TX and RX 8E2 at DIV=4 \\
+T5 & TX and RX 8O1 at DIV=1 (maximum rate, \SI{3.125}{Mbaud} at \SI{50}{MHz}) \\
+T6 & parity-error and frame-error injection, sticky flags, RX flush \\
+T7 & 4-tick start-bit glitch rejected \\
+T8 & internal loopback of 10 bytes, interrupt assertion and release \\
+T9 & runtime baud change to DIV=326 (\SI{9600}{baud}), measured bit time \\
+T10 & receiver tolerance: 8 back-to-back frames with the sender rate off by $\pm$3\,\% (checked) and $-7$\ldots$+7$\,\% (sweep) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+All <<checks>> checks pass on the RTL. The same testbench passes, unchanged, on the final post-route netlist of <<gls_cells>> cell instances, simulated with the SKY130 functional cell models (gate-level simulation, GLS), and gives the same tolerance sweep. At DIV=326 the measured first bit is \SI{<<bit_meas>>}{ns} against \SI{<<bit_exp>>}{ns} nominal. The difference is the phase of the free-running tick, which only ever shortens the start bit and by less than $1/16$ of a bit. Fig.~\ref{fig:wave} shows two frames from test T5, and Fig.~\ref{fig:tol} the tolerance sweep. All eight frames arrive intact from <<tol_lo>>\,\% to +<<tol_hi>>\,\%. Beyond that, sampling drifts out of the bit, which is consistent with the theoretical window of about $\pm(0.5-1.5/16)/9.5 \approx \pm4.3$\,\% for mid-bit sampling over 9.5 bit periods.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{img/wave_tx.png}
+\caption{RTL simulation of test T5: two 8O1 frames (0x01, 0x02) at DIV=1. The TX FIFO, filled with six bytes by the bus, drains one byte per frame; the transmitter spends one clock in IDLE between frames.}
+\label{fig:wave}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/tolerance.pdf}
+\caption{Receiver tolerance to sender bit-time error (8 back-to-back 8N1 frames, DIV=27).}
+\label{fig:tol}
+\end{figure}
+
+% =====================================================================
+\section{Implementation Flow}
+LibreLane's Classic flow ran <<flow_steps>> steps in \SI{<<runtime_min>>}{min} on the container (8 threads). Table~\ref{tab:tools} lists the tool versions and Table~\ref{tab:cfg} the key settings. Clock period, die utilization and placement density were chosen up front. The repair-related settings are the result of the closure iterations in Section~\ref{sec:closure}. The generic fallback constraints set an input and output delay of <<io_pct>>\,\% of the period on every port, a clock uncertainty of \SI{0.25}{ns}, a \SI{0.75}{ns} maximum transition and a maximum fanout of <<max_fanout>>.
+
+\begin{table}[t]
+\centering
+\caption{Tools (IIC-OSIC-TOOLS container)}
+\label{tab:tools}
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Flow & LibreLane <<v_librelane>> \\
+Synthesis & <<v_yosys>> \\
+PnR, STA, RCX & OpenROAD <<v_openroad>> \\
+DRC, extraction & Magic <<v_magic>>, KLayout <<v_klayout>> \\
+LVS & <<v_netgen>> \\
+Simulation, lint & Icarus Verilog 14.0 (devel), <<v_verilator>> \\
+PDK & sky130A, \texttt{sky130\_fd\_sc\_hd} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Final LibreLane configuration (non-default values)}
+\label{tab:cfg}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}p{5.1cm}@{}}
+\toprule
+\texttt{CLOCK\_\allowbreak{}PERIOD} & \SI{10}{ns} (\SI{100}{MHz}) \\
+\texttt{FP\_\allowbreak{}CORE\_\allowbreak{}UTIL} / \texttt{PL\_\allowbreak{}TARGET\_\allowbreak{}DENSITY\_\allowbreak{}PCT} & <<core_util>>\,\% / <<pl_density>>\,\% \\
+\texttt{PNR\_\allowbreak{}CORNERS} & <<pnr_corners>> \\
+\texttt{EXTRA\_\allowbreak{}EXCLUDED\_\allowbreak{}CELLS} & <<excluded>> \\
+\texttt{RUN\_\allowbreak{}POST\_\allowbreak{}GRT\_\allowbreak{}DESIGN\_\allowbreak{}REPAIR}, \texttt{RUN\_\allowbreak{}POST\_\allowbreak{}GRT\_\allowbreak{}RESIZER\_\allowbreak{}TIMING} & true, true \\
+\texttt{DESIGN\_\allowbreak{}REPAIR\_\allowbreak{}MAX\_\allowbreak{}SLEW\_\allowbreak{}PCT} / \texttt{GRT\_\allowbreak{}DESIGN\_\allowbreak{}REPAIR\_\allowbreak{}MAX\_\allowbreak{}SLEW\_\allowbreak{}PCT} & <<slew_pct>>\,\% / <<grt_slew_pct>>\,\% \\
+\texttt{RUN\_\allowbreak{}HEURISTIC\_\allowbreak{}DIODE\_\allowbreak{}INSERTION} & false (\texttt{DIODE\_\allowbreak{}ON\_\allowbreak{}PORTS} = in) \\
+\texttt{CTS\_\allowbreak{}SINK\_\allowbreak{}CLUSTERING\_\allowbreak{}SIZE} & <<cts_cluster>> \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Timing Closure}
+\label{sec:closure}
+Table~\ref{tab:iter} and Fig.~\ref{fig:iter} trace the seven runs. Every run was DRC clean in Magic and KLayout and LVS matched from the first one, so the work went entirely into timing and electrical design rules.
+
+\begin{table*}[t]
+\centering
+\caption{Flow iterations (worst values over nine corners, post-route with RCX parasitics)}
+\label{tab:iter}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}clrrrrrr>{\raggedright\arraybackslash}p{7.4cm}@{}}
+\toprule
+Run & & Cells & WNS (ns) & TNS (ns) & Slew vio. & Fanout vio. & Diodes & Change and diagnosis \\
+\midrule
+<<iter_rows>>
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/iterations.pdf}
+\caption{Worst setup slack (bars, orange = violated), maximum-slew violations and antenna diodes per run (a count of zero is drawn below $10^0$).}
+\label{fig:iter}
+\end{figure}
+
+\textbf{Run 1} met timing at the typical and fast corners but failed setup by \SI{<<r1_ws_abs>>}{ns} at ss/\SI{100}{\celsius}/\SI{1.60}{V}, with <<r1_slew>> slew violations. The failing path ran from the RX FIFO read pointer through the read multiplexer to \texttt{rdata}, and \SI{1.37}{ns} of it sat in a single fanout buffer: the resizer had chosen \texttt{clkdlybuf4s50\_1}, a delay cell with very weak drive. The slew violations all had the same signature: delay cells buffering high-fanout nets such as the received byte that feeds all 16 FIFO entries. \textbf{Run 2} added \texttt{PNR\_CORNERS} and the post-global-route repair steps. Its results were identical to the last digit, because the resizer already analysed all STA corners (its corner list falls back to \texttt{STA\_CORNERS}). The repair was not blind to the slow corner; it simply had bad cells to choose from.
+
+\textbf{Run 3} excluded the delay cells (\texttt{clkdlybuf4s*}, \texttt{dlygate*}, \texttt{dlymetal*}), which closed setup timing. <<r3_slew>> slew and <<r3_fan>> fanout violations remained, and tracing them showed why. The heuristic antenna-diode step runs after design repair and placed <<r3_diodes>> diodes on sink pins, roughly doubling the load on repaired nets (a typical violating buffer drove 21 pins against a limit of 10). Global routing reported no antenna violations, so in \textbf{run 4} the heuristic insertion was disabled (only input-port diodes remain), the repair slew margins were raised and CTS clusters were capped at <<cts_cluster>> sinks. Fanout violations dropped to zero and slew violations to <<r4_slew>>, all at the slow max-RC corner and only 6\,\% over the limit: residuals between the resizer's parasitic estimate and the extracted wires. \textbf{Run 5} moved the repair corners to the worst-RC corners (<<r5_slew>> left), and \textbf{run 6} excluded the weakest drivers (\texttt{buf\_1}, \texttt{clkbuf\_1}, all \texttt{\_0} cells), which removed the last violation.
+
+Run 6 was clean but met setup by only \SI{<<r6_ws>>}{ns}, on a path from the BAUD register through the $\mathrm{DIV}-1$ subtractor and the counter comparison. Rather than tighten the flow further, the baud generator was rewritten as a down-counter with a pre-registered reload value (Section~II-A). In \textbf{run 7} the worst slack grew to \SI{<<ws_setup>>}{ns} for <<r7_extra_cells>> more cells, and the critical path moved to the bus interface.
+
+% =====================================================================
+\section{Sign-off Results}
+Table~\ref{tab:summary} summarizes the final macro (run 7). Fig.~\ref{fig:layout} shows the layout and Fig.~\ref{fig:corners} the slack at every corner.
+
+\begin{table}[t]
+\centering
+\caption{Final results (run 7)}
+\label{tab:summary}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Die size & $<<die_w>>\times<<die_h>>$\,\si{\micro\meter} (\SI{<<die_area_mm2>>}{mm^2}) \\
+Synthesized cells / area & <<syn_cells>> / \SI{<<syn_area>>}{\micro\meter^2} (<<syn_seq_pct>>\,\% sequential) \\
+Placed cells (excl.\ fill, tap, decap) & <<cells_logic>> \\
+\quad flip-flops / buffers / diodes & <<ffs>> / <<buffers>> / <<diodes>> \\
+Core utilization & <<util>>\,\% \\
+Clock & \SI{100}{MHz}, skew \SI{<<skew>>}{ns} \\
+Worst setup slack (corner) & \SI{<<ws_setup>>}{ns} (<<ws_setup_corner>>) \\
+Worst reg-to-reg setup slack & \SI{<<ws_r2r>>}{ns} \\
+Worst hold slack (corner) & \SI{<<ws_hold>>}{ns} (<<ws_hold_corner>>) \\
+Setup / hold slack at nom\_tt & \SI{<<tt_setup>>}{ns} / \SI{<<tt_hold>>}{ns} \\
+Slew / cap / fanout violations & 0 / 0 / 0 \\
+Power at nom\_tt (int./sw./leak.) & \SI{<<p_total>>}{mW} (<<p_int>> / <<p_sw>> / <<p_leak_nw>>\,nW) \\
+Worst IR drop (VPWR) & \SI{<<ir_mv>>}{mV} \\
+Wirelength / vias & \SI{<<wl_mm>>}{mm} / <<vias>> \\
+Magic DRC / KLayout DRC & 0 / 0 \\
+LVS (Netgen) & circuits match uniquely \\
+GDS XOR (Magic vs.\ KLayout) & 0 differences \\
+Antenna violations & 0 nets \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.495\columnwidth]{img/uart_top_full.png}\hfill
+\includegraphics[width=0.475\columnwidth]{img/uart_top_zoom.png}
+\caption{Final layout (KLayout). Left: whole macro, $<<die_w>>\times<<die_h>>$\,\si{\micro\meter}, with standard-cell rows, vertical met4 and horizontal met5 power straps and signal pins around the edges. Right: $40\times40$\,\si{\micro\meter} detail at the centre (cells, met1 rails, met2/met3 routing).}
+\label{fig:layout}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/corners.pdf}
+\caption{Post-route setup and hold slack at the nine sign-off corners (min/nom/max RC extraction; ff, tt, ss process, voltage and temperature).}
+\label{fig:corners}
+\end{figure}
+
+\subsection{Timing}
+At the limiting corner (max\_ss\_100C\_1v60) the critical path starts at the RX FIFO read pointer (\texttt{<<crit_start>>}) and ends at the output port \texttt{<<crit_end>>}. It is the combinational read path through the 16:1 FIFO multiplexer and the register read multiplexer, constrained by the \SI{2}{ns} output delay. At the typical and fast corners the worst path is the address-to-\texttt{rdata} feed-through. Register-to-register paths have at least \SI{<<ws_r2r>>}{ns} of slack. The worst hold slack, \SI{<<ws_hold>>}{ns} at the fast corner, belongs to the baud counter's own feedback loop. After clock-tree synthesis the resizer found <<hold_endpoints>> hold-violating endpoints and inserted <<hold_bufs>> hold buffers (ordinary buffers, because the delay cells are excluded). From the slack, reg-to-reg paths would close at about <<fmax_ss>>\,MHz at the slow corner and <<fmax_tt>>\,MHz at the typical corner. This is an estimate: the I/O budgets and the clock uncertainty do not scale with the period.
+
+\subsection{Power and area}
+The typical-corner estimate uses OpenSTA's default switching activity, without simulation-derived activity. Of the \SI{<<p_total>>}{mW} total, <<p_seq_pct>>\,\% is in the flip-flops, <<p_clk_pct>>\,\% in the clock tree and <<p_comb_pct>>\,\% in combinational logic (Fig.~\ref{fig:power}). The real activity of a UART is far lower: the FIFO flip-flops change only once per byte. The FIFO storage dominates area as well, with <<syn_seq_pct>>\,\% of the synthesized area in flip-flops.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/power.pdf}
+\caption{Power breakdown at the typical corner (default switching activity).}
+\label{fig:power}
+\end{figure}
+
+% =====================================================================
+\section{Discussion and Limitations}
+\begin{itemize}
+\item \emph{Read path.} Read data is combinational from the address. If an SoC bus needs more margin, registering \texttt{rdata} (one wait state) would remove the critical path entirely. At larger depths the flip-flop FIFOs should give way to an SRAM or latch-based register file.
+\item \emph{Default divisor.} The reset value DIV=<<default_div>> gives 115\,200\,baud at \SI{50}{MHz}. At the \SI{100}{MHz} sign-off clock, software writes DIV=54.
+\item \emph{Floorplan.} The die was sized from a 40\,\% core-utilization target, and the final utilization is <<util>>\,\%. A tighter die is possible but was not explored.
+\item \emph{Verification scope.} The gate-level simulation is functional (unit delay). Timing is covered by multi-corner STA on extracted parasitics, not by SDF-annotated simulation. The testbench is directed, not constrained-random. It drives \texttt{rxd} with timing unrelated to the clock but does not model metastability in the two-flip-flop synchronizer.
+\item \emph{Power.} The power figure uses default activity (see above) and should be read as an upper estimate.
+\end{itemize}
+
+% =====================================================================
+\section{Conclusion}
+A UART controller with a programmable 16-bit baud divisor, <<fifo_depth>>-deep TX and RX FIFOs, parity, one or two stop bits, error flags, loopback and an interrupt was designed and verified, and implemented in SKY130 with an entirely open-source flow. The final macro, $<<die_w>>\times<<die_h>>$\,\si{\micro\meter}, meets timing at \SI{100}{MHz} at all nine sign-off corners, has no electrical rule violations, is DRC and LVS clean and passes the full testbench at gate level. Most of the timing-closure effort went into the cell choices of the repair steps. The design itself needed one change, a restructured baud counter, which turned a \SI{<<r6_ws>>}{ns} margin into \SI{<<ws_setup>>}{ns}.
+
+\begin{thebibliography}{10}
+\bibitem{librelane} LibreLane Contributors, ``LibreLane: an infrastructure for implementing chip design flows,'' \url{https://github.com/librelane/librelane}, 2025.
+\bibitem{openroad} T.~Ajayi \emph{et al.}, ``OpenROAD: Toward a self-driving, open-source digital layout implementation tool chain,'' in \emph{Proc. GOMACTech}, 2019.
+\bibitem{yosys} C.~Wolf, ``Yosys Open SYnthesis Suite,'' \url{https://yosyshq.net/yosys/}.
+\bibitem{sky130} SkyWater Technology and Google, ``SKY130 open-source PDK,'' \url{https://github.com/google/skywater-pdk}, 2020.
+\bibitem{iicosic} H.~Pretl \emph{et al.}, ``IIC-OSIC-TOOLS,'' Institute for Integrated Circuits, JKU Linz, \url{https://github.com/iic-jku/IIC-OSIC-TOOLS}.
+\bibitem{magic} J.~K. Ousterhout \emph{et al.}, ``Magic: A VLSI layout system,'' in \emph{Proc. 21st DAC}, 1984, pp. 152--159.
+\bibitem{klayout} M.~K\"offerlein, ``KLayout,'' \url{https://www.klayout.de}.
+\bibitem{netgen} T.~Edwards, ``Netgen,'' Open Circuit Design, \url{http://opencircuitdesign.com/netgen/}.
+\bibitem{iverilog} S.~Williams, ``Icarus Verilog,'' \url{https://steveicarus.github.io/iverilog/}.
+\bibitem{verilator} W.~Snyder, ``Verilator,'' \url{https://verilator.org}.
+\end{thebibliography}
+
+\end{document}

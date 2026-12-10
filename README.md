@@ -1,8 +1,16 @@
-# iic-osic-mcp
+<p align="center">
+  <img src="docs/assets/banner.png" alt="IIC-OSIC-MCP: AI agents that design chips with open-source EDA, end to end" width="100%">
+</p>
+
+# IIC-OSIC-MCP
 
 An MCP server and agent skills that connect an AI assistant directly to the
-[IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) container, so it can run **agentic,
-full-workflow analog, digital and mixed-signal IC design** on open-source tools with open PDKs:
+[IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) container (a ready-made Docker image,
+maintained by the Institute for Integrated Circuits at JKU Linz, that bundles the open-source IC design
+tools together with the open PDKs, so the whole chip-design tool chain runs from one container on
+Windows, macOS or Linux, with a VNC desktop and your designs folder mounted inside). The agent can
+then run **agentic, full-workflow analog, digital and mixed-signal IC design** on open-source tools
+with open PDKs:
 
 - **PDKs:** SkyWater **sky130A**, GlobalFoundries **gf180mcuD**, IHP **ihp-sg13g2** and
   **ihp-sg13cmos5l**, ICsprout **ics55** (digital), ASAP7 (predictive)
@@ -60,7 +68,7 @@ after `bash -s --`, or with `-SetupArgs` in PowerShell):
 | `--web-port 8080`, `--vnc-port 0` | change or disable the noVNC / VNC ports |
 | `--client desktop\|code\|all\|none` | clients the installer registers itself (Claude Desktop, Claude Code); `none` for other tools |
 | `--no-container`, `--no-mcp`, `--no-skills` | skip a stage (e.g. you already run the container) |
-| `--deploy-kits` | copy the analog example kits into the container |
+| `--deploy-kits` | copy the analog and digital example kits into the container |
 | `--engine podman` | use Podman instead of Docker |
 | `--print-config` | print ready-to-paste MCP entries for other AI tools, with your paths filled in |
 
@@ -141,7 +149,8 @@ The skills are plain Markdown instructions with reference files and scripts
 - Tools that load skills folders (Claude Code `~/.claude/skills/`, and others that support the format):
   the installer copies them for Claude Code; copy `skills/*` to your tool's skills folder otherwise.
 - Apps that accept uploaded skills (e.g. claude.ai / Claude Desktop under Settings → Capabilities →
-  Skills): upload `dist/iic-osic-tools.skill` and `dist/iic-osic-analog-flow.skill` (zip files made
+  Skills): upload `dist/iic-osic-tools.skill`, `dist/iic-osic-analog-flow.skill` and
+  `dist/iic-osic-digital-flow.skill` (zip files made
   by the installer or `python install/package_skill.py`).
 - Tools without skill support: point your project rules or custom instructions (`AGENTS.md`,
   `.cursor/rules`, `GEMINI.md`, Copilot instructions, …) at `skills/iic-osic-tools/SKILL.md`, or paste
@@ -156,8 +165,8 @@ Ask your AI assistant, for example:
 - "Write an 8-bit SPI slave in Verilog, verify it with cocotb, and harden it with LibreLane on
   gf180mcuD. Report area, slack and DRC/LVS."
 - "Simulate a 5-transistor OTA in ihp-sg13g2 across corners and plot the gain."
-- "Design a telescopic fully differential OTA in sky130A and take it to post-layout" (the worked
-  example below).
+- "Design a telescopic fully differential OTA in sky130A and take it to post-layout", or "Design a
+  UART and harden it on sky130A at 100 MHz" (the worked examples below).
 
 Projects live in `/foss/designs/<project>` (your designs folder), each with a README of rerun commands.
 
@@ -184,13 +193,28 @@ matching container. The agent never needs, and should never type, the VNC passwo
 | skill | what it holds |
 |---|---|
 | [`iic-osic-tools`](skills/iic-osic-tools/SKILL.md) | generic: using the MCP tools, PDK selection and per-PDK model includes (tested on 2026.11), analog and digital flow recipes, LibreLane, mixed-signal integration, troubleshooting |
-| [`iic-osic-analog-flow`](skills/iic-osic-analog-flow/SKILL.md) | **example flow**: op amps and OTAs in sky130A from gm/Id sizing to RC-extracted verification and an IEEE report, with debugged kit scripts (design, simulation suite, schematic generator, layout generator with router, diagnostics, report templates) |
+| [`iic-osic-analog-flow`](skills/iic-osic-analog-flow/SKILL.md) | **example analog flow**: op amps and OTAs in sky130A from gm/Id sizing to RC-extracted verification and an IEEE report, with debugged kit scripts (design, simulation suite, schematic generator, layout generator with router, diagnostics, report templates) |
+| [`iic-osic-digital-flow`](skills/iic-osic-digital-flow/SKILL.md) | **example digital flow**: Verilog RTL to sign-off-clean GDS in sky130A with LibreLane, with debugged kit scripts (lint + self-checking simulation, gate-level simulation, config template, timing diagnosis, multi-corner closure, layout render, VCD plots, report template) |
 
-## Example analog workflows
+## Example workflows
 
-The analog skill and its report tooling are included as worked examples. Both designs were taken
-from gm/Id sizing to RC-extracted post-layout verification and an IEEE-style report written by the
-AI agent.
+The example skills and their report tooling are included as worked examples. Each design was taken
+through the whole flow and written up in an IEEE-style report by the AI agent.
+
+### Digital: UART controller, RTL to GDS
+
+<img src="docs/examples/uart/uart_layout.jpg" align="right" width="230" alt="UART layout">
+
+A UART with a 16-bit baud divisor, 16-deep FIFOs, parity and stop-bit options, hardened on sky130A at
+100 MHz with LibreLane in seven flow runs: 213.1 × 223.9 µm, 2140 cells, setup slack +1.149 ns and
+hold +0.111 ns across all nine sign-off corners, no slew/cap/fanout violations, DRC/LVS/XOR/antenna
+clean, 152/152 checks on RTL and on the post-route gate-level netlist. Walkthrough, including how
+timing closed run by run: [`docs/examples/uart/`](docs/examples/uart/README.md); report:
+[`uart_report.pdf`](docs/examples/uart/uart_report.pdf).
+
+<br clear="right">
+
+### Analog: OTAs from gm/Id sizing to post-layout
 
 **Telescopic-cascode fully differential OTA with CMFB** (27 devices, sky130A): walkthrough of every
 stage, the MCP calls behind it and how the design converged in
@@ -219,7 +243,9 @@ install/                       install.sh, install.ps1 (one-line), setup.py (qui
                                --print-config), package_skill.py, deploy_kit.py
 skills/iic-osic-tools/         generic skill (+ references: container, PDKs, analog, digital, troubleshooting)
 skills/iic-osic-analog-flow/   example analog flow (kits, report templates, reference designs)
-docs/examples/                 telescopic-ota/ and folded-cascode-opamp/: walkthroughs and reports
+skills/iic-osic-digital-flow/  example digital flow (kit, report template, UART reference design)
+docs/examples/                 uart/, telescopic-ota/, folded-cascode-opamp/: walkthroughs and reports
+docs/assets/                   README banner (make_banner.py renders it from the UART layout)
 .claude-plugin/, .mcp.json     Claude Code plugin + marketplace manifests
 ```
 

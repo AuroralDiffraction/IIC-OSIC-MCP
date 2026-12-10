@@ -1,0 +1,168 @@
+{
+ "corners": {
+  "nom_tt_025C_1v80": {
+   "hold_ws": 0.3221,
+   "hold_r2r": 0.3221,
+   "hold_tns": 0.0,
+   "hold_vio": 0,
+   "setup_ws": 4.1821,
+   "setup_r2r": 5.9837,
+   "setup_tns": 0.0,
+   "setup_vio": 0,
+   "cap_vio": 0,
+   "slew_vio": 0
+  },
+  "nom_ss_100C_1v60": {
+   "hold_ws": 0.4568,
+   "hold_r2r": 0.8691,
+   "hold_tns": 0.0,
+   "hold_vio": 0,
+   "setup_ws": 1.299,
+   "setup_r2r": 1.9093,
+   "setup_tns": 0.0,
+   "setup_vio": 0,
+   "cap_vio": 0,
+   "slew_vio": 0
+  },
+  "nom_ff_n40C_1v95": {
+   "hold_ws": 0.1126,
+   "hold_r2r": 0.1126,
+   "hold_tns": 0.0,
+   "hold_vio": 0,
+   "setup_ws": 4.7355,
+   "setup_r2r": 7.5884,
+   "setup_tns": 0.0,
+   "setup_vio": 0,
+   "cap_vio": 0,
+   "slew_vio": 0
+  },
+  "min_tt_025C_1v80": {
+   "hold_ws": 0.3194,
+   "hold_r2r": 0.3194,
+   "hold_tns": 0.0,
+   "hold_vio": 0,
+   "setup_ws": 4.2208,
+   "setup_r2r": 6.0262,
+   "setup_tns": 0.0,
+   "setup_vio": 0,
+   "cap_vio": 0,
+   "slew_vio": 0
+  },
+  "min_ss_100C_1v60": {
+   "hold_ws": 0.4656,
+   "hold_r2r": 0.8682,
+   "hold_tns": 0.0,
+   "hold_vio": 0,
+   "setup_ws": 1.4469,
+   "setup_r2r": 1.9768,
+   "setup_tns": 0.0,
+   "setup_vio": 0,
+   "cap_vio": 0,
+   "slew_vio": 0
+  },
+  "min_ff_n40C_1v95": {
+   "hold_ws": 0.1107,
+   "hold_r2r": 0.1107,
+   "hold_tns": 0.0,
+   "hold_vio": 0,
+   "setup_ws": 4.7654,
+   "setup_r2r": 7.6117,
+   "setup_tns": 0.0,
+   "setup_vio": 0,
+   "cap_vio": 0,
+   "slew_vio": 0
+  },
+  "max_tt_025C_1v80": {
+   "hold_ws": 0.325,
+   "hold_r2r": 0.325,
+   "hold_tns": 0.0,
+   "hold_vio": 0,
+   "setup_ws": 4.135,
+   "setup_r2r": 5.9287,
+   "setup_tns": 0.0,
+   "setup_vio": 0,
+   "cap_vio": 0,
+   "slew_vio": 0
+  },
+  "max_ss_100C_1v60": {
+   "hold_ws": 0.4396,
+   "hold_r2r": 0.8712,
+   "hold_tns": 0.0,
+   "hold_vio": 0,
+   "setup_ws": 1.1494,
+   "setup_r2r": 1.8316,
+   "setup_tns": 0.0,
+   "setup_vio": 0,
+   "cap_vio": 0,
+   "slew_vio": 0
+  },
+  "max_ff_n40C_1v95": {
+   "hold_ws": 0.1148,
+   "hold_r2r": 0.1148,
+   "hold_tns": 0.0,
+   "hold_vio": 0,
+   "setup_ws": 4.7057,
+   "setup_r2r": 7.5609,
+   "setup_tns": 0.0,
+   "setup_vio": 0,
+   "cap_vio": 0,
+   "slew_vio": 0
+  }
+ },
+ "synth": {
+  "cells": 1085,
+  "area": 16336.9184,
+  "seq_area": 11332.1184,
+  "yosys": "Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)"
+ },
+ "power_tt": {
+  "Sequential": {
+   "internal": 0.001906948,
+   "switching": 0.0001378115,
+   "leakage": 3.890015e-09,
+   "total": 0.002044763
+  },
+  "Combinational": {
+   "internal": 0.000587022,
+   "switching": 0.0006429678,
+   "leakage": 3.541756e-09,
+   "total": 0.001229993
+  },
+  "Clock": {
+   "internal": 0.000995536,
+   "switching": 0.0006166922,
+   "leakage": 6.747775e-09,
+   "total": 0.001612235
+  },
+  "Total": {
+   "internal": 0.003489506,
+   "switching": 0.00139747,
+   "leakage": 1.417952e-08,
+   "total": 0.004886991
+  }
+ },
+ "cell_groups": {
+  "fill/decap/tap": 3196,
+  "antenna diode": 24,
+  "clock buffer": 57,
+  "buffer": 403,
+  "flip-flop": 401,
+  "logic": 685
+ },
+ "hold_repair": {
+  "endpoints": 95,
+  "buffers": 154
+ },
+ "flow_runtime_s": 180.0,
+ "flow_steps": 78,
+ "versions": {
+  "librelane": "3.1.0.dev6",
+  "yosys": "Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)",
+  "openroad": "26Q4-2518-g7b26270095",
+  "magic": "8.3.706",
+  "netgen": "Netgen 1.5.332 compiled on Mon Nov 23 04:12:51 PM CET 2026",
+  "klayout": "KLayout 0.30.14",
+  "iverilog": "Icarus Verilog version 14.0 (devel) (s20260301-1280-g587c0339-dirty)",
+  "verilator": "Verilator 5.054 2026-11-01 rev v5.054"
+ }
+}

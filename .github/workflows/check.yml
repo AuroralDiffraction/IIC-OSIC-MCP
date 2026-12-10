@@ -12,7 +12,7 @@ jobs:
         run: python -m compileall -q server skills install
       - name: Validate JSON
         run: |
-          for f in .claude-plugin/*.json .mcp.json $(find skills -name '*.json'); do python -m json.tool "$f" > /dev/null || exit 1; done
+          for f in .claude-plugin/*.json .mcp.json $(find skills -name '*.json' ! -name '*.template.json'); do python -m json.tool "$f" > /dev/null || exit 1; done
       - name: Shell syntax
         run: |
           for f in install/install.sh $(find skills -name '*.sh'); do bash -n "$f" || exit 1; done
@@ -27,7 +27,7 @@ jobs:
         run: |
           python - <<'PY'
           import re, pathlib
-          for d in ["iic-osic-tools", "iic-osic-analog-flow"]:
+          for d in ["iic-osic-tools", "iic-osic-analog-flow", "iic-osic-digital-flow"]:
               s = pathlib.Path(f"skills/{d}/SKILL.md").read_text()
               m = re.match(r"^---\nname: (\S+)\ndescription: (.+?)\n---\n", s, re.S)
               assert m and m.group(1) == d, f"bad front matter in {d}"
