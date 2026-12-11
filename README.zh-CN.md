@@ -48,19 +48,22 @@ IIC-OSIC-TOOLS 容器   /foss/designs = 你的设计文件夹   /foss/pdks = 开
 
 **Linux / macOS**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/AuroralDiffraction/IIC-OSIC-MCP/main/install/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/AuroralDiffraction/IIC-OSIC-MCP/main/install/install.sh | bash -s -- --lang zh
 ```
 **Windows（PowerShell）**
 ```powershell
-irm https://raw.githubusercontent.com/AuroralDiffraction/IIC-OSIC-MCP/main/install/install.ps1 | iex
+$env:IIC_LANG='zh'; irm https://raw.githubusercontent.com/AuroralDiffraction/IIC-OSIC-MCP/main/install/install.ps1 | iex
 ```
+
+以上命令以中文显示安装提示（`--lang zh` / `IIC_LANG=zh`；不指定时按系统语言自动选择）。IIC-OSIC-TOOLS 官方安装程序
+（仅在缺少 Docker 时运行）的提示仍为英文。
 
 **分步安装**（会询问镜像版本、设计文件夹、端口、默认 PDK、VNC 密码、要注册的客户端、技能和示例工具包）：
 ```bash
-curl -fsSL https://raw.githubusercontent.com/AuroralDiffraction/IIC-OSIC-MCP/main/install/install.sh | bash -s -- --interactive
+curl -fsSL https://raw.githubusercontent.com/AuroralDiffraction/IIC-OSIC-MCP/main/install/install.sh | bash -s -- --interactive --lang zh
 ```
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/AuroralDiffraction/IIC-OSIC-MCP/main/install/install.ps1))) -Interactive
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/AuroralDiffraction/IIC-OSIC-MCP/main/install/install.ps1))) -Interactive -Lang zh
 ```
 
 在克隆的仓库里效果相同：`python install/setup.py [--interactive]`。常用选项（放在 `bash -s --` 之后，或在
@@ -78,6 +81,7 @@ PowerShell 中通过 `-SetupArgs` 传入）：
 | `--deploy-kits` | 把模拟和数字示例工具包复制进容器 |
 | `--engine podman` | 用 Podman 代替 Docker |
 | `--print-config` | 输出可直接粘贴的其他 AI 工具 MCP 配置，路径已填好 |
+| `--lang zh` / `--lang en` | 安装提示的语言（默认：`IIC_LANG` 环境变量，其次是系统语言） |
 
 安装完成后重启你的 AI 工具，让它启动 MCP 服务器。
 

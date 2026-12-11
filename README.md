@@ -82,6 +82,7 @@ after `bash -s --`, or with `-SetupArgs` in PowerShell):
 | `--deploy-kits` | copy the analog and digital example kits into the container |
 | `--engine podman` | use Podman instead of Docker |
 | `--print-config` | print ready-to-paste MCP entries for other AI tools, with your paths filled in |
+| `--lang zh` / `--lang en` | language of the installer's messages (default: `IIC_LANG`, then the system language) |
 
 Restart your AI tool afterwards so it starts the MCP server.
 

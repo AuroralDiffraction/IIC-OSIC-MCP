@@ -8,6 +8,10 @@
 - `setup.py`: `claude mcp add` failed with "Invalid environment variable format: iic-osic-tools"
   whenever an env var was set, because `-e` takes several pairs and swallowed the server name. The
   command (and `--print-config`) now puts `--transport stdio` between the env pairs and the name.
+- Installer messages and prompts in Chinese: `--lang zh` (`install.sh`, `setup.py`), `-Lang zh`
+  (`install.ps1`), or `IIC_LANG=zh`; without them the system language decides. "是" counts as yes.
+  `install.ps1` stays pure ASCII (Chinese stored as `\uXXXX`) so Windows PowerShell 5.1 reads it
+  correctly. The official IIC-OSIC-TOOLS installer's own prompts stay English.
 
 ## 2.0.0 (2026-12-10): generic IIC-OSIC-TOOLS MCP
 - Repository reframed from one analog skill into a generic MCP connection to IIC-OSIC-TOOLS for

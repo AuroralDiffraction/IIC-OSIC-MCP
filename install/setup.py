@@ -42,6 +42,42 @@ SKIP = {"__pycache__", ".DS_Store"}
 UPSTREAM_SH = "curl -fsSL https://osic.tools/install.sh | bash"
 UPSTREAM_PS = 'powershell -c "irm https://osic.tools/install.ps1 | iex"'
 
+# ---------------------------------------------------------------- language
+
+LANG = "en"   # "en" or "zh"; set in main() from --lang, IIC_LANG or the system locale
+
+
+def detect_lang():
+    """zh if the system language is Chinese, else en."""
+    v = os.environ.get("IIC_LANG", "")
+    if v:
+        return "zh" if v.lower().startswith("zh") else "en"
+    for k in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        if os.environ.get(k, "").lower().startswith("zh"):
+            return "zh"
+    if IS_WIN:
+        try:
+            import ctypes
+            lid = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            if lid & 0x3FF == 0x04:          # LANG_CHINESE (any region)
+                return "zh"
+        except Exception:
+            pass
+    try:
+        import locale
+        loc = (locale.getlocale()[0] or "").lower()
+        if loc.startswith("zh") or loc.startswith("chinese"):
+            return "zh"
+    except Exception:
+        pass
+    return "en"
+
+
+def L(en, zh):
+    """Pick the message for the current language."""
+    return zh if LANG == "zh" else en
+
+
 # ---------------------------------------------------------------- console helpers
 
 _TTY = None
@@ -87,7 +123,7 @@ class UI:
         if not self.interactive:
             return default
         a = self.ask(question + (" (Y/n)" if default else " (y/N)"), "")
-        return default if not a else a.lower().startswith("y")
+        return default if not a else (a.lower().startswith("y") or a.startswith("是"))
 
 
 def run(cmd, check=False, capture=True, timeout=None, input_text=None, env=None):
@@ -103,7 +139,7 @@ def run(cmd, check=False, capture=True, timeout=None, input_text=None, env=None)
 def act(ui, cmd, desc=None, capture=False, timeout=None):
     """Run a mutating command, or print it under --dry-run."""
     shown = " ".join(f'"{c}"' if " " in str(c) else str(c) for c in cmd)
-    ui.info(("(dry run) " if ui.dry else "$ ") + shown)
+    ui.info((L("(dry run) ", "（演练）") if ui.dry else "$ ") + shown)
     if ui.dry:
         return subprocess.CompletedProcess(cmd, 0, "", "")
     return run(cmd, capture=capture, timeout=timeout)
@@ -134,10 +170,10 @@ def try_start_engine(ui, engine):
         exe = Path(r"C:\Program Files\Docker\Docker\Docker Desktop.exe")
         if not exe.exists():
             return False
-        ui.info("starting Docker Desktop ...")
+        ui.info(L("starting Docker Desktop ...", "正在启动 Docker Desktop ……"))
         subprocess.Popen([str(exe)], creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
     elif SYSTEM == "Darwin":
-        ui.info("starting Docker Desktop ...")
+        ui.info(L("starting Docker Desktop ...", "正在启动 Docker Desktop ……"))
         run(["open", "-a", "Docker"])
     else:
         return False
@@ -149,26 +185,30 @@ def try_start_engine(ui, engine):
 
 
 def stage_prereq(ui, a):
-    ui.head(1, "Prerequisites")
+    ui.head(1, L("Prerequisites", "前置条件"))
     docker = engine_path(a.engine)
     if not docker:
-        ui.warn(f"{a.engine} not found.")
-        ui.info("Install the prerequisites with the official IIC-OSIC-TOOLS installer (it asks before")
-        ui.info("each step and can install Docker Desktop / Podman, WSL2 and git):")
+        ui.warn(L(f"{a.engine} not found.", f"未找到 {a.engine}。"))
+        ui.info(L("Install the prerequisites with the official IIC-OSIC-TOOLS installer (it asks before",
+                  "请用 IIC-OSIC-TOOLS 官方安装程序安装前置条件（每一步都会先征求同意，"))
+        ui.info(L("each step and can install Docker Desktop / Podman, WSL2 and git):",
+                  "可安装 Docker Desktop / Podman、WSL2 和 git）："))
         ui.info("  " + (UPSTREAM_PS if IS_WIN else UPSTREAM_SH))
-        ui.info("then start Docker and re-run this setup. (The install/install.sh and install.ps1")
-        ui.info("one-liners of this repo offer to run it for you.)")
+        ui.info(L("then start Docker and re-run this setup. (The install/install.sh and install.ps1",
+                  "然后启动 Docker，再重新运行本安装程序。（本仓库的 install/install.sh 和 install.ps1"))
+        ui.info(L("one-liners of this repo offer to run it for you.)",
+                  "一行命令安装脚本会提供代为运行。）"))
         return None
     r = run([docker, "info", "--format", "{{.ServerVersion}}"], timeout=30)
     if r.returncode != 0:
-        ui.warn(f"{a.engine} is installed but not running.")
+        ui.warn(L(f"{a.engine} is installed but not running.", f"{a.engine} 已安装，但没有运行。"))
         if not try_start_engine(ui, a.engine):
-            ui.info("Start Docker Desktop (or the docker service: `sudo systemctl start docker`) and re-run.")
+            ui.info(L("Start Docker Desktop (or the docker service: `sudo systemctl start docker`) and re-run.", "请启动 Docker Desktop（或 docker 服务：`sudo systemctl start docker`），然后重新运行。"))
             if "permission denied" in (r.stderr or "").lower():
-                ui.info("Linux: add yourself to the docker group: sudo usermod -aG docker $USER, then log out/in.")
+                ui.info(L("Linux: add yourself to the docker group: sudo usermod -aG docker $USER, then log out/in.", "Linux：把自己加入 docker 用户组：sudo usermod -aG docker $USER，然后注销并重新登录。"))
             return None
         r = run([docker, "info", "--format", "{{.ServerVersion}}"], timeout=30)
-    ui.info(f"{a.engine} {r.stdout.strip()} at {docker}")
+    ui.info(L(f"{a.engine} {r.stdout.strip()} at {docker}", f"{a.engine} {r.stdout.strip()}，位于 {docker}"))
     return docker
 
 
@@ -195,43 +235,43 @@ def list_containers(docker):
 
 
 def stage_container(ui, a, docker):
-    ui.head(2, "IIC-OSIC-TOOLS container")
+    ui.head(2, L("IIC-OSIC-TOOLS container", "IIC-OSIC-TOOLS 容器"))
     existing = list_containers(docker)
     if existing:
         for c in existing:
-            ui.info(f"found container {c['name']} ({c['image']}, {c['state']})")
+            ui.info(L(f"found container {c['name']} ({c['image']}, {c['state']})", f"找到容器 {c['name']}（{c['image']}，{c['state']}）"))
         target = next((c for c in existing if c["name"] == a.container_name), None) or existing[0]
         if target["state"] == "running":
-            ui.info(f"using running container {target['name']}")
+            ui.info(L(f"using running container {target['name']}", f"使用正在运行的容器 {target['name']}"))
             return target["name"]
-        if ui.yes(f"start the existing container {target['name']}?", True):
+        if ui.yes(L(f"start the existing container {target['name']}?", f"启动已有的容器 {target['name']}？"), True):
             r = act(ui, [docker, "start", target["name"]], capture=True)
             if r.returncode != 0:
-                ui.warn("start failed: " + (r.stderr or "").strip())
+                ui.warn(L("start failed: ", "启动失败：") + (r.stderr or "").strip())
                 return None
             return target["name"]
-        if not ui.yes("create a new container instead?", False):
+        if not ui.yes(L("create a new container instead?", "改为新建一个容器？"), False):
             return None
 
-    tag = ui.ask("image tag (latest, or a release such as 2026.11)", a.tag)
-    designs = ui.ask("designs folder on this computer (mounted at /foss/designs)", a.designs)
-    name = ui.ask("container name", a.container_name)
-    web = ui.ask("noVNC web port on this computer (0 = none)", str(a.web_port))
-    vnc = ui.ask("VNC port on this computer (0 = none)", str(a.vnc_port))
-    pdk = ui.ask("default PDK inside the container (empty = image default ihp-sg13g2)", a.pdk or "")
+    tag = ui.ask(L("image tag (latest, or a release such as 2026.11)", "镜像版本（latest，或某个发布版本，如 2026.11）"), a.tag)
+    designs = ui.ask(L("designs folder on this computer (mounted at /foss/designs)", "本机上的设计文件夹（挂载到 /foss/designs）"), a.designs)
+    name = ui.ask(L("container name", "容器名称"), a.container_name)
+    web = ui.ask(L("noVNC web port on this computer (0 = none)", "本机的 noVNC 网页端口（0 = 不开放）"), str(a.web_port))
+    vnc = ui.ask(L("VNC port on this computer (0 = none)", "本机的 VNC 端口（0 = 不开放）"), str(a.vnc_port))
+    pdk = ui.ask(L("default PDK inside the container (empty = image default ihp-sg13g2)", "容器内的默认 PDK（留空 = 镜像默认的 ihp-sg13g2）"), a.pdk or "")
     vnc_pw = a.vnc_password
     if a.interactive and not vnc_pw:
-        vnc_pw = ui.ask("VNC password (empty = image default 'abc123')", "")
+        vnc_pw = ui.ask(L("VNC password (empty = image default 'abc123')", "VNC 密码（留空 = 镜像默认的 abc123）"), "")
 
     free = shutil.disk_usage(Path(designs).anchor or "/").free / 1e9
-    ui.info(f"image {IMAGE}:{tag} is ~4 GB compressed and needs ~20 GB free; free here: {free:.0f} GB")
+    ui.info(L(f"image {IMAGE}:{tag} is ~4 GB compressed and needs ~20 GB free; free here: {free:.0f} GB", f"镜像 {IMAGE}:{tag} 压缩后约 4 GB，需要约 20 GB 可用空间；此处可用：{free:.0f} GB"))
     if free < 20:
-        ui.warn("less than 20 GB free: the pull may fail.")
+        ui.warn(L("less than 20 GB free: the pull may fail.", "可用空间不足 20 GB：拉取可能失败。"))
     if not ui.dry:
         Path(designs).mkdir(parents=True, exist_ok=True)
     r = act(ui, [docker, "pull", f"{IMAGE}:{tag}"], timeout=None)
     if r.returncode != 0:
-        ui.warn("pull failed")
+        ui.warn(L("pull failed", "拉取失败"))
         return None
 
     cmd = [docker, "run", "-d", "--name", name]
@@ -257,13 +297,14 @@ def stage_container(ui, a, docker):
     cmd += ["-v", f"{designs}:/foss/designs:rw", f"{IMAGE}:{tag}"]
     r = act(ui, cmd, capture=True)
     if r.returncode != 0:
-        ui.warn("docker run failed: " + (r.stderr or "").strip())
+        ui.warn(L("docker run failed: ", "docker run 失败：") + (r.stderr or "").strip())
         if "port is already allocated" in (r.stderr or ""):
-            ui.info("another program uses that port: re-run with --web-port 8080 (or 0) / --vnc-port 0")
+            ui.info(L("another program uses that port: re-run with --web-port 8080 (or 0) / --vnc-port 0", "该端口已被其他程序占用：请加上 --web-port 8080（或 0）/ --vnc-port 0 重新运行"))
         return None
     if int(web or 0) > 0:
-        ui.info(f"desktop in the browser: http://localhost:{web} (VNC password: "
-                f"{'the one you set' if vnc_pw else 'abc123'})")
+        ui.info(L(f"desktop in the browser: http://localhost:{web} (VNC password: "
+                  f"{'the one you set' if vnc_pw else 'abc123'})",
+                  f"浏览器中的桌面：http://localhost:{web}（VNC 密码：{'你设置的密码' if vnc_pw else 'abc123'}）"))
     return name
 
 
@@ -300,12 +341,12 @@ def server_env(a, docker, container):
 
 
 def stage_mcp(ui, a, docker, container):
-    ui.head(3, "MCP server")
+    ui.head(3, L("MCP server", "MCP 服务器"))
     home = Path(a.home).expanduser()
     target = home / "server" / SERVER_SRC.name
     py = real_python(a.python)
     if SERVER_SRC.resolve() != target.resolve():
-        ui.info(f"copy {SERVER_SRC} -> {target}")
+        ui.info(L(f"copy {SERVER_SRC} -> {target}", f"复制 {SERVER_SRC} -> {target}"))
         if not ui.dry:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(SERVER_SRC, target)
@@ -321,9 +362,9 @@ def stage_mcp(ui, a, docker, container):
         if shutil.which("claude"):
             found.append("code")
         clients = ",".join(found) or "desktop"
-        ui.info(f"Claude clients found: {clients}")
+        ui.info(L(f"Claude clients found: {clients}", f"找到的 Claude 客户端：{clients}"))
     done = []
-    if any(c in clients for c in ("desktop", "all")) and ui.yes("register with Claude Desktop?", True):
+    if any(c in clients for c in ("desktop", "all")) and ui.yes(L("register with Claude Desktop?", "注册到 Claude Desktop？"), True):
         cfg_path = desktop_config_path()
         cfg = {}
         if cfg_path.exists():
@@ -331,14 +372,17 @@ def stage_mcp(ui, a, docker, container):
             try:
                 cfg = json.loads(txt) if txt else {}
             except json.JSONDecodeError as e:
-                ui.warn(f"{cfg_path} is not valid JSON ({e}); fix it first. Entry to add:")
+                ui.warn(L(f"{cfg_path} is not valid JSON ({e}); fix it first. Entry to add:", f"{cfg_path} 不是有效的 JSON（{e}），请先修正。要添加的条目："))
                 ui.info(json.dumps({SERVER_KEY: entry}, indent=2))
                 cfg = None
         if cfg is not None:
             servers = cfg.setdefault("mcpServers", {})
-            ui.info(f"config {cfg_path}: " + ("replace" if SERVER_KEY in servers else "add")
-                    + f" '{SERVER_KEY}', keep {sorted(k for k in servers if k != SERVER_KEY) or 'no other servers'}")
-            ui.info("entry " + json.dumps(entry))
+            others = sorted(k for k in servers if k != SERVER_KEY)
+            ui.info(L(f"config {cfg_path}: " + ("replace" if SERVER_KEY in servers else "add")
+                      + f" '{SERVER_KEY}', keep {others or 'no other servers'}",
+                      f"配置 {cfg_path}：" + ("替换" if SERVER_KEY in servers else "添加")
+                      + f" '{SERVER_KEY}'，保留 {others or '（没有其他服务器）'}"))
+            ui.info(L("entry ", "条目 ") + json.dumps(entry))
             servers[SERVER_KEY] = entry
             if not ui.dry:
                 cfg_path.parent.mkdir(parents=True, exist_ok=True)
@@ -356,18 +400,18 @@ def stage_mcp(ui, a, docker, container):
         cmd = ["claude", "mcp", "add", "--scope", "user", *envs, "--transport", "stdio",
                SERVER_KEY, "--", py, str(target)]
         if not claude:
-            ui.info("Claude Code CLI not found; to register later run:")
+            ui.info(L("Claude Code CLI not found; to register later run:", "未找到 Claude Code 命令行；以后要注册，请运行："))
             ui.info("  " + " ".join(cmd))
-        elif ui.yes("register with Claude Code (user scope)?", True):
+        elif ui.yes(L("register with Claude Code (user scope)?", "注册到 Claude Code（用户范围）？"), True):
             if not ui.dry:
                 run([claude, "mcp", "remove", "--scope", "user", SERVER_KEY])
             r = act(ui, [claude] + cmd[1:], capture=True)
             if r.returncode == 0:
                 done.append("Claude Code")
             else:
-                ui.warn("claude mcp add failed: " + (r.stderr or r.stdout or "").strip())
+                ui.warn(L("claude mcp add failed: ", "claude mcp add 失败：") + (r.stderr or r.stdout or "").strip())
     if done:
-        ui.info("registered with: " + ", ".join(done) + ". Fully quit and reopen the app to load it.")
+        ui.info(L("registered with: " + ", ".join(done) + ". Fully quit and reopen the app to load it.", "已注册到：" + "、".join(done) + "。请完全退出并重新打开应用以加载它。"))
     return target
 
 
@@ -387,7 +431,7 @@ def package_skill(skill_dir, out, server):
 
 
 def stage_skills(ui, a):
-    ui.head(4, "Skills")
+    ui.head(4, L("Skills", "技能"))
     skills = sorted(p for p in SKILLS_DIR.iterdir() if (p / "SKILL.md").exists())
     dist = REPO / "dist"
     if not ui.dry:
@@ -395,16 +439,16 @@ def stage_skills(ui, a):
     for s in skills:
         out = dist / f"{s.name}.skill"
         if ui.dry:
-            ui.info(f"(dry run) package {out}")
+            ui.info(L(f"(dry run) package {out}", f"（演练）打包 {out}"))
         else:
             n = package_skill(s, out, SERVER_SRC)
-            ui.info(f"packaged {out} ({n} files)")
-    ui.info("claude.ai / Claude Desktop: upload these .skill files under Settings > Capabilities > Skills")
+            ui.info(L(f"packaged {out} ({n} files)", f"已打包 {out}（{n} 个文件）"))
+    ui.info(L("claude.ai / Claude Desktop: upload these .skill files under Settings > Capabilities > Skills", "claude.ai / Claude Desktop：在 Settings > Capabilities > Skills 中上传这些 .skill 文件"))
     want_code = a.client in ("code", "all") or (a.client == "auto" and (shutil.which("claude") or (Path.home() / ".claude").exists()))
-    if want_code and ui.yes("install the skills for Claude Code (~/.claude/skills)?", True):
+    if want_code and ui.yes(L("install the skills for Claude Code (~/.claude/skills)?", "为 Claude Code 安装技能（~/.claude/skills）？"), True):
         for s in skills:
             dst = Path.home() / ".claude" / "skills" / s.name
-            ui.info(("(dry run) " if ui.dry else "") + f"install {dst}")
+            ui.info((L("(dry run) ", "（演练）") if ui.dry else "") + L(f"install {dst}", f"安装 {dst}"))
             if not ui.dry:
                 if dst.exists():
                     shutil.rmtree(dst)
@@ -427,10 +471,11 @@ def build_kits(tmp):
 
 
 def stage_kits(ui, a, docker, container):
-    ui.head(5, "Example kits")
-    if not (a.deploy_kits or ui.yes("copy the example kits into the container (/foss/designs/"
-                                    "_iic_flow_kit, _iic_flow_kit_fd, _iic_digital_kit)?", False)):
-        ui.info("skipped (the agent can write the kit files itself when needed; --deploy-kits to include)")
+    ui.head(5, L("Example kits", "示例工具包"))
+    if not (a.deploy_kits or ui.yes(L("copy the example kits into the container (/foss/designs/"
+                                      "_iic_flow_kit, _iic_flow_kit_fd, _iic_digital_kit)?",
+                                      "把示例工具包复制进容器（/foss/designs/_iic_flow_kit、_iic_flow_kit_fd、_iic_digital_kit）？"), False)):
+        ui.info(L("skipped (the agent can write the kit files itself when needed; --deploy-kits to include)", "已跳过（需要时智能体可以自己写入工具包文件；加上 --deploy-kits 可包含）"))
         return
     with tempfile.TemporaryDirectory() as tmp:
         for kit in build_kits(tmp):
@@ -440,9 +485,9 @@ def stage_kits(ui, a, docker, container):
 
 
 def stage_check(ui, a, server, docker, container):
-    ui.head(6, "Check")
+    ui.head(6, L("Check", "检查"))
     if ui.dry or not container:
-        ui.info("skipped" + (" (dry run)" if ui.dry else " (no container)"))
+        ui.info(L("skipped", "已跳过") + (L(" (dry run)", "（演练）") if ui.dry else L(" (no container)", "（没有容器）")))
         return True
     env = dict(os.environ, **server_env(a, docker, container))
     if a.container_name_given:
@@ -452,7 +497,7 @@ def stage_check(ui, a, server, docker, container):
         for line in r.stdout.splitlines()[:9]:
             ui.info(line)
         return True
-    ui.warn("self-check failed: " + (r.stderr or r.stdout).strip()[-800:])
+    ui.warn(L("self-check failed: ", "自检失败：") + (r.stderr or r.stdout).strip()[-800:])
     return False
 
 
@@ -471,18 +516,18 @@ def print_configs(a):
     entry = {"command": py, "args": [srv]}
     if env:
         entry["env"] = env
-    print("# Generic stdio MCP entry (Claude Desktop/Code, Cursor, Windsurf, Gemini CLI, Cline, ...):")
+    print(L("# Generic stdio MCP entry (Claude Desktop/Code, Cursor, Windsurf, Gemini CLI, Cline, ...):", "# 通用 stdio MCP 配置（Claude Desktop/Code、Cursor、Windsurf、Gemini CLI、Cline 等）："))
     print(json.dumps({"mcpServers": {SERVER_KEY: entry}}, indent=2))
-    print("\n# VS Code (.vscode/mcp.json or the user mcp.json):")
+    print(L("\n# VS Code (.vscode/mcp.json or the user mcp.json):", "\n# VS Code（.vscode/mcp.json 或用户级 mcp.json）："))
     print(json.dumps({"servers": {SERVER_KEY: dict(type="stdio", **entry)}}, indent=2))
-    print("\n# OpenAI Codex (~/.codex/config.toml):")
+    print(L("\n# OpenAI Codex (~/.codex/config.toml):", "\n# OpenAI Codex（~/.codex/config.toml）："))
     print(f"[mcp_servers.{SERVER_KEY}]\ncommand = {json.dumps(py)}\nargs = [{json.dumps(srv)}]")
     if env:
         print(f"[mcp_servers.{SERVER_KEY}.env]")
         for k, v in env.items():
             print(f"{k} = {json.dumps(v)}")
     envs = " ".join(f"--env {k}={v}" for k, v in env.items())
-    print("\n# Command-line registration:")
+    print(L("\n# Command-line registration:", "\n# 命令行注册："))
     print(f"codex mcp add {SERVER_KEY} {envs} -- {py} {srv}".replace("  ", " "))
     print(f"claude mcp add --scope user {' '.join(f'-e {k}={v}' for k, v in env.items())} --transport stdio {SERVER_KEY} -- {py} {srv}".replace("  ", " "))
 
@@ -509,9 +554,17 @@ def main():
     ap.add_argument("--vnc-password", default=os.environ.get("VNC_PW", ""), help="VNC password for a new container")
     ap.add_argument("--python", default=sys.executable, help="python the AI client should start the server with")
     ap.add_argument("--home", default=str(Path.home() / ".iic-osic-mcp"), help="stable folder for the server")
+    ap.add_argument("--lang", choices=["en", "zh"], default=None,
+                    help="language of the messages (default: IIC_LANG or the system language)")
     ap.add_argument("--print-config", action="store_true",
                     help="print MCP config entries for other AI tools (generic JSON, VS Code, Codex) and exit")
     a = ap.parse_args()
+    global LANG
+    LANG = a.lang or detect_lang()
+    try:  # Chinese text on consoles that are not UTF-8
+        sys.stdout.reconfigure(errors="replace")
+    except Exception:
+        pass
     a.container_name_given = a.container_name is not None
     a.container_name = a.container_name or default_container_name()
     ui = UI(a.interactive, a.dry_run)
@@ -519,33 +572,40 @@ def main():
         print_configs(a)
         return
 
-    print(f"IIC-OSIC-TOOLS MCP setup ({'interactive' if a.interactive else 'quick'}"
-          f"{', dry run' if a.dry_run else ''}) on {SYSTEM}, repo {REPO}")
+    print(L(f"IIC-OSIC-TOOLS MCP setup ({'interactive' if a.interactive else 'quick'}"
+            f"{', dry run' if a.dry_run else ''}) on {SYSTEM}, repo {REPO}",
+            f"IIC-OSIC-TOOLS MCP 安装（{'分步' if a.interactive else '快速'}"
+            f"{'，演练' if a.dry_run else ''}），系统 {SYSTEM}，仓库 {REPO}"))
     docker = container = None
     if not a.no_container or not a.no_mcp:
         docker = stage_prereq(ui, a)
-    if not a.no_container and docker and ui.yes("set up the IIC-OSIC-TOOLS container?", True):
+    if not a.no_container and docker and ui.yes(L("set up the IIC-OSIC-TOOLS container?", "设置 IIC-OSIC-TOOLS 容器？"), True):
         container = stage_container(ui, a, docker)
     elif docker:
         running = [c for c in list_containers(docker) if c["state"] == "running"]
         container = running[0]["name"] if running else None
     server = SERVER_SRC
-    if not a.no_mcp and a.client != "none" and ui.yes("register the MCP server with Claude Desktop / Claude Code?", True):
+    if not a.no_mcp and a.client != "none" and ui.yes(L("register the MCP server with Claude Desktop / Claude Code?", "把 MCP 服务器注册到 Claude Desktop / Claude Code？"), True):
         server = stage_mcp(ui, a, docker, container)
-    if not a.no_skills and ui.yes("package and install the skills?", True):
+    if not a.no_skills and ui.yes(L("package and install the skills?", "打包并安装技能？"), True):
         stage_skills(ui, a)
     if docker and container:
         stage_kits(ui, a, docker, container)
     ok = stage_check(ui, a, server, docker, container)
 
-    print("\nNext steps:")
+    print(L("\nNext steps:", "\n后续步骤："))
     if not docker:
-        print("  - install/start Docker, then run this setup again")
-    print("  - restart your AI tool (Claude Desktop: tray > Quit, then reopen) so it starts the MCP server")
-    print("  - other AI tools (Cursor, VS Code, Codex, Gemini CLI, Windsurf, ...): python install/setup.py --print-config")
-    print("  - skills: upload dist/*.skill where supported (claude.ai / Claude Desktop), or point your tool's")
-    print("    rules/instructions at skills/iic-osic-tools/SKILL.md")
-    print("  - then ask: \"Check the IIC-OSIC-TOOLS environment and list the PDKs\"")
+        print(L("  - install/start Docker, then run this setup again", "  - 安装 / 启动 Docker，然后重新运行本安装程序"))
+    print(L("  - restart your AI tool (Claude Desktop: tray > Quit, then reopen) so it starts the MCP server",
+            "  - 重启你的 AI 工具（Claude Desktop：托盘图标 > Quit，然后重新打开），让它启动 MCP 服务器"))
+    print(L("  - other AI tools (Cursor, VS Code, Codex, Gemini CLI, Windsurf, ...): python install/setup.py --print-config",
+            "  - 其他 AI 工具（Cursor、VS Code、Codex、Gemini CLI、Windsurf 等）：python install/setup.py --print-config"))
+    print(L("  - skills: upload dist/*.skill where supported (claude.ai / Claude Desktop), or point your tool's",
+            "  - 技能：在支持的应用中上传 dist/*.skill（claude.ai / Claude Desktop），或在你的工具的"))
+    print(L("    rules/instructions at skills/iic-osic-tools/SKILL.md",
+            "    规则 / 自定义指令中指向 skills/iic-osic-tools/SKILL.md"))
+    print(L("  - then ask: \"Check the IIC-OSIC-TOOLS environment and list the PDKs\"",
+            "  - 然后提问：“检查 IIC-OSIC-TOOLS 环境并列出所有 PDK。”"))
     sys.exit(0 if (docker or a.no_container) and ok else 1)
 
 

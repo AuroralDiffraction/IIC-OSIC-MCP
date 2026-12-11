@@ -4,6 +4,7 @@
 #   step by step:      & ([scriptblock]::Create((irm https://raw.githubusercontent.com/AuroralDiffraction/IIC-OSIC-MCP/main/install/install.ps1))) -Interactive
 #   preview:           & ([scriptblock]::Create((irm <url>))) -DryRun
 #   other options:     & ([scriptblock]::Create((irm <url>))) -SetupArgs '--pdk','sky130A','--deploy-kits'
+#   Chinese messages:  & ([scriptblock]::Create((irm <url>))) -Lang zh      (or $env:IIC_LANG='zh' before | iex)
 #   (with `| iex`, set $env:IIC_INTERACTIVE=1 or $env:IIC_SETUP_ARGS='--pdk sky130A' first)
 #
 # What it does
@@ -16,6 +17,7 @@
 param(
     [switch]$Interactive,
     [switch]$DryRun,
+    [string]$Lang = '',
     [string[]]$SetupArgs = @()
 )
 $ErrorActionPreference = 'Stop'
@@ -25,6 +27,18 @@ $Dest    = if ($env:IIC_MCP_HOME) { $env:IIC_MCP_HOME } else { Join-Path $env:US
 if ($env:IIC_INTERACTIVE -eq '1') { $Interactive = $true }
 if ($env:IIC_SETUP_ARGS) { $SetupArgs += ($env:IIC_SETUP_ARGS -split '\s+' | Where-Object { $_ }) }
 
+# Message language: -Lang, then $env:IIC_LANG, then the Windows display language (setup.py: same rule).
+if (-not $Lang) { $Lang = $env:IIC_LANG }
+if (-not $Lang) { try { if ((Get-UICulture).Name -like 'zh*') { $Lang = 'zh' } } catch {} }
+$Lang = if ($Lang -like 'zh*') { 'zh' } else { 'en' }
+$env:IIC_LANG = $Lang
+# Chinese texts are stored as \uXXXX escapes so that this file stays pure ASCII: Windows PowerShell 5.1
+# reads a script file without a BOM in the system code page, which would garble them. The template is
+# decoded first and values (paths, URLs) are filled in afterwards with -f, so backslashes in them are safe.
+function T([string]$en, [string]$zh, [object[]]$v = @()) {
+    $f = if ($Lang -eq 'zh') { [regex]::Unescape($zh) } else { $en }
+    if ($v.Count) { return ($f -f $v) } else { return $f }
+}
 function Say($m)  { Write-Host "==> $m" -ForegroundColor Cyan }
 function Warn($m) { Write-Host "  ! $m" -ForegroundColor Yellow }
 function AskYes($q, $default = $true) {
@@ -32,7 +46,7 @@ function AskYes($q, $default = $true) {
     $d = if ($default) { 'Y/n' } else { 'y/N' }
     $a = Read-Host "  ? $q [$d]"
     if (-not $a) { return $default }
-    return $a -match '^[Yy]'
+    return ($a -match '^[Yy]') -or ($a.StartsWith([regex]::Unescape('\u662f')))
 }
 
 # --- python (avoid the Microsoft Store stub, which Claude cannot start)
@@ -63,53 +77,53 @@ function Find-Python {
 }
 $Py = Find-Python
 if (-not $Py) {
-    Warn 'Python 3.8+ not found.'
-    if ($DryRun) { Warn '(dry run) would run: winget install -e --id Python.Python.3.12' }
-    elseif ((Get-Command winget -ErrorAction SilentlyContinue) -and (AskYes 'install Python 3.12 with winget?')) {
+    Warn (T 'Python 3.8+ not found.' '\u672a\u627e\u5230 Python 3.8+\u3002')
+    if ($DryRun) { Warn (T '(dry run) would run: winget install -e --id Python.Python.3.12' '\uff08\u6f14\u7ec3\uff09\u5c06\u8fd0\u884c\uff1awinget install -e --id Python.Python.3.12') }
+    elseif ((Get-Command winget -ErrorAction SilentlyContinue) -and (AskYes (T 'install Python 3.12 with winget?' '\u7528 winget \u5b89\u88c5 Python 3.12\uff1f'))) {
         winget install -e --id Python.Python.3.12 --scope user --accept-package-agreements --accept-source-agreements
         $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
         $Py = Find-Python
     }
-    if (-not $Py -and -not $DryRun) { Warn 'Install Python 3 from python.org (tick "Add to PATH"), then re-run.'; return }
+    if (-not $Py -and -not $DryRun) { Warn (T 'Install Python 3 from python.org (tick "Add to PATH"), then re-run.' '\u8bf7\u4ece python.org \u5b89\u88c5 Python 3\uff08\u52fe\u9009 \u201cAdd to PATH\u201d\uff09\uff0c\u7136\u540e\u91cd\u65b0\u8fd0\u884c\u3002'); return }
 }
-Say "python: $Py"
+Say (T 'python: {0}' 'Python\uff1a{0}' @($Py))
 
 # --- docker
 function Test-Docker { try { docker info --format '{{.ServerVersion}}' *> $null; return $LASTEXITCODE -eq 0 } catch { return $false } }
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-    Warn 'Docker is not installed.'
-    if ($DryRun) { Warn '(dry run) would offer: irm https://osic.tools/install.ps1 | iex' }
-    elseif (AskYes 'run the official IIC-OSIC-TOOLS prerequisites installer now (WSL2, Docker Desktop, git; may need a reboot)?') {
-        Say 'running the official IIC-OSIC-TOOLS installer (it asks before each step)'
+    Warn (T 'Docker is not installed.' 'Docker \u672a\u5b89\u88c5\u3002')
+    if ($DryRun) { Warn (T '(dry run) would offer: irm https://osic.tools/install.ps1 | iex' '\uff08\u6f14\u7ec3\uff09\u5c06\u63d0\u4f9b\u8fd0\u884c\uff1airm https://osic.tools/install.ps1 | iex') }
+    elseif (AskYes (T 'run the official IIC-OSIC-TOOLS prerequisites installer now (WSL2, Docker Desktop, git; may need a reboot)?' '\u73b0\u5728\u8fd0\u884c IIC-OSIC-TOOLS \u5b98\u65b9\u7684\u524d\u7f6e\u6761\u4ef6\u5b89\u88c5\u7a0b\u5e8f\uff08WSL2\u3001Docker Desktop\u3001git\uff1b\u53ef\u80fd\u9700\u8981\u91cd\u542f\uff09\uff1f')) {
+        Say (T 'running the official IIC-OSIC-TOOLS installer (it asks before each step)' '\u6b63\u5728\u8fd0\u884c IIC-OSIC-TOOLS \u5b98\u65b9\u5b89\u88c5\u7a0b\u5e8f\uff08\u6bcf\u4e00\u6b65\u90fd\u4f1a\u5148\u5f81\u6c42\u540c\u610f\uff0c\u63d0\u793a\u4e3a\u82f1\u6587\uff09')
         Invoke-Expression (Invoke-RestMethod 'https://osic.tools/install.ps1')
     }
-    if (-not $DryRun) { Warn 'After the installation (and reboot, if asked), start Docker Desktop and run this installer again.'; return }
+    if (-not $DryRun) { Warn (T 'After the installation (and reboot, if asked), start Docker Desktop and run this installer again.' '\u5b89\u88c5\u5b8c\u6210\u540e\uff08\u5982\u679c\u63d0\u793a\u91cd\u542f\uff0c\u8bf7\u5148\u91cd\u542f\uff09\uff0c\u542f\u52a8 Docker Desktop\uff0c\u518d\u91cd\u65b0\u8fd0\u884c\u672c\u5b89\u88c5\u7a0b\u5e8f\u3002'); return }
 } elseif (-not (Test-Docker)) {
     $dd = 'C:\Program Files\Docker\Docker\Docker Desktop.exe'
     if ((Test-Path $dd) -and -not $DryRun) {
-        Say 'starting Docker Desktop ...'
+        Say (T 'starting Docker Desktop ...' '\u6b63\u5728\u542f\u52a8 Docker Desktop \u2026\u2026')
         Start-Process $dd
         for ($i = 0; $i -lt 60 -and -not (Test-Docker); $i++) { Start-Sleep 3 }
     }
-    if (-not (Test-Docker) -and -not $DryRun) { Warn 'Docker is installed but not running: start Docker Desktop and re-run.'; return }
+    if (-not (Test-Docker) -and -not $DryRun) { Warn (T 'Docker is installed but not running: start Docker Desktop and re-run.' 'Docker \u5df2\u5b89\u88c5\uff0c\u4f46\u6ca1\u6709\u8fd0\u884c\uff1a\u8bf7\u542f\u52a8 Docker Desktop\uff0c\u7136\u540e\u91cd\u65b0\u8fd0\u884c\u3002'); return }
 }
 
 # --- this repository
 $Here = if ($PSScriptRoot) { $PSScriptRoot } else { '' }
 if ($Here -and (Test-Path (Join-Path $Here 'setup.py')) -and -not $env:IIC_MCP_FORCE_CLONE) {
     $Src = Split-Path $Here -Parent
-    Say "using the local repository $Src"
+    Say (T 'using the local repository {0}' '\u4f7f\u7528\u672c\u5730\u4ed3\u5e93 {0}' @($Src))
 } else {
     $Src = $Dest
     if (Test-Path (Join-Path $Dest '.git')) {
-        Say "updating $Dest"
+        Say (T 'updating {0}' '\u6b63\u5728\u66f4\u65b0 {0}' @($Dest))
         git -C $Dest fetch -q --depth 1 origin $Ref; if ($LASTEXITCODE -eq 0) { git -C $Dest checkout -q FETCH_HEAD }
     } elseif (Get-Command git -ErrorAction SilentlyContinue) {
-        Say "cloning $RepoUrl ($Ref) into $Dest"
+        Say (T 'cloning {0} ({1}) into {2}' '\u6b63\u5728\u628a {0}\uff08{1}\uff09\u514b\u9686\u5230 {2}' @($RepoUrl, $Ref, $Dest))
         if (Test-Path $Dest) { Rename-Item $Dest "$Dest.old.$([DateTimeOffset]::Now.ToUnixTimeSeconds())" }
         git clone -q --depth 1 --branch $Ref $RepoUrl $Dest
     } else {
-        Say "downloading $RepoUrl ($Ref) into $Dest"
+        Say (T 'downloading {0} ({1}) into {2}' '\u6b63\u5728\u628a {0}\uff08{1}\uff09\u4e0b\u8f7d\u5230 {2}' @($RepoUrl, $Ref, $Dest))
         $zip = Join-Path $env:TEMP 'iic-osic-mcp.zip'; $tmp = Join-Path $env:TEMP 'iic-osic-mcp-src'
         Invoke-WebRequest "$RepoUrl/archive/$Ref.zip" -OutFile $zip -UseBasicParsing
         if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
@@ -121,16 +135,17 @@ if ($Here -and (Test-Path (Join-Path $Here 'setup.py')) -and -not $env:IIC_MCP_F
 }
 
 if (-not (Test-Path (Join-Path $Src 'install\setup.py'))) {
-    Warn "Could not get the repository from $RepoUrl ($Ref). Check the URL and your network, or set"
-    Warn '$env:IIC_MCP_REPO / $env:IIC_MCP_REF, or clone it yourself and run install\install.ps1 from the clone.'
+    Warn (T 'Could not get the repository from {0} ({1}). Check the URL and your network, or set' '\u65e0\u6cd5\u4ece {0}\uff08{1}\uff09\u83b7\u53d6\u4ed3\u5e93\u3002\u8bf7\u68c0\u67e5\u7f51\u5740\u548c\u7f51\u7edc\uff0c\u6216\u8005\u8bbe\u7f6e' @($RepoUrl, $Ref))
+    Warn (T '$env:IIC_MCP_REPO / $env:IIC_MCP_REF, or clone it yourself and run install\install.ps1 from the clone.' '$env:IIC_MCP_REPO / $env:IIC_MCP_REF\uff0c\u6216\u8005\u81ea\u5df1\u514b\u9686\u540e\u5728\u514b\u9686\u76ee\u5f55\u4e2d\u8fd0\u884c install\\install.ps1\u3002')
     return
 }
 
 # --- the rest is the same on every platform
 $a = @((Join-Path $Src 'install\setup.py'), '--home', $Dest, '--python', $Py)
 if ($Interactive) { $a += '--interactive' }
+# the language reaches setup.py through $env:IIC_LANG (set above), so no --lang is passed
 if ($DryRun) { $a += '--dry-run' }
 $a += $SetupArgs
-Say 'running setup'
+Say (T 'running setup' '\u6b63\u5728\u8fd0\u884c\u5b89\u88c5\u7a0b\u5e8f')
 & $Py @a
 # no `exit` anywhere: under `irm | iex` it would close the user's PowerShell window
