@@ -88,6 +88,13 @@ PowerShell 中通过 `-SetupArgs` 传入）：
 系统要求：Docker Desktop / Docker Engine 或 Podman，镜像约需 20 GB 磁盘空间，主机上有 Python 3.8+
 （无需额外的包）。
 
+### 浏览器中的桌面（VNC）
+
+容器里还运行着一个带图形界面工具（xschem、KLayout、magic、GTKWave 等）的 Linux 桌面。在浏览器中打开
+**http://localhost:80**（或直接 `http://localhost`），即可通过 noVNC 使用它。默认 VNC 密码为 **`abc123`**。
+安装程序可以设置你自己的密码（`--vnc-password`，或在分步安装中设置）和其他端口（`--web-port 8080`）；原生 VNC
+客户端可以连接 `localhost:5901`。这个密码是给你用的：AI 智能体通过 MCP 服务器工作，永远不需要它。
+
 <a id="other-ai-tools"></a>
 ## 接入其他 AI 工具
 

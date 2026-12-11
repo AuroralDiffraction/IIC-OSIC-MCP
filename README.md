@@ -89,6 +89,14 @@ Restart your AI tool afterwards so it starts the MCP server.
 Requirements: Docker Desktop / Docker Engine or Podman, ~20 GB free disk for the image, Python 3.8+
 on the host (no packages).
 
+### Desktop in the browser (VNC)
+
+The container also runs a Linux desktop with the GUI tools (xschem, KLayout, magic, GTKWave, …). Open
+**http://localhost:80** (or just `http://localhost`) in a browser to use it through noVNC. The default
+VNC password is **`abc123`**. The installer can set your own password (`--vnc-password`, or the
+step-by-step mode) and another port (`--web-port 8080`); a native VNC client can connect to
+`localhost:5901`. The password is for you: the AI agent works through the MCP server and never needs it.
+
 ## Connecting other AI tools
 
 The installer edits the configuration of Claude Desktop and Claude Code itself. Every other MCP
