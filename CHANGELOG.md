@@ -5,6 +5,9 @@
   `powershell.exe`, used by `irm | iex`), because 5.1 mangles double quotes inside arguments to native
   programs. The probe no longer contains quotes and no longer stops on stderr. Store-installed Python
   (WindowsApps alias) is accepted; the Store stub is still skipped because it can't run the probe.
+- `setup.py`: `claude mcp add` failed with "Invalid environment variable format: iic-osic-tools"
+  whenever an env var was set, because `-e` takes several pairs and swallowed the server name. The
+  command (and `--print-config`) now puts `--transport stdio` between the env pairs and the name.
 
 ## 2.0.0 (2026-12-10): generic IIC-OSIC-TOOLS MCP
 - Repository reframed from one analog skill into a generic MCP connection to IIC-OSIC-TOOLS for

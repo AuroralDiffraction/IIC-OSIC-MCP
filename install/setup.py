@@ -351,7 +351,10 @@ def stage_mcp(ui, a, docker, container):
         envs = []
         for k, v in env.items():
             envs += ["-e", f"{k}={v}"]
-        cmd = ["claude", "mcp", "add", "--scope", "user", *envs, SERVER_KEY, "--", py, str(target)]
+        # -e/--env takes several KEY=value pairs, so a name right after it is read as another pair:
+        # keep --transport (or any option) between the env pairs and the server name.
+        cmd = ["claude", "mcp", "add", "--scope", "user", *envs, "--transport", "stdio",
+               SERVER_KEY, "--", py, str(target)]
         if not claude:
             ui.info("Claude Code CLI not found; to register later run:")
             ui.info("  " + " ".join(cmd))
@@ -481,7 +484,7 @@ def print_configs(a):
     envs = " ".join(f"--env {k}={v}" for k, v in env.items())
     print("\n# Command-line registration:")
     print(f"codex mcp add {SERVER_KEY} {envs} -- {py} {srv}".replace("  ", " "))
-    print(f"claude mcp add --scope user {' '.join(f'-e {k}={v}' for k, v in env.items())} {SERVER_KEY} -- {py} {srv}".replace("  ", " "))
+    print(f"claude mcp add --scope user {' '.join(f'-e {k}={v}' for k, v in env.items())} --transport stdio {SERVER_KEY} -- {py} {srv}".replace("  ", " "))
 
 
 # ---------------------------------------------------------------- main
