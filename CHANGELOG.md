@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.1 (2026-12-11)
+- `install.ps1`: the Python check failed on every Python under Windows PowerShell 5.1 (the default
+  `powershell.exe`, used by `irm | iex`), because 5.1 mangles double quotes inside arguments to native
+  programs. The probe no longer contains quotes and no longer stops on stderr. Store-installed Python
+  (WindowsApps alias) is accepted; the Store stub is still skipped because it can't run the probe.
+
 ## 2.0.0 (2026-12-10): generic IIC-OSIC-TOOLS MCP
 - Repository reframed from one analog skill into a generic MCP connection to IIC-OSIC-TOOLS for
   analog, digital and mixed-signal design on all bundled open PDKs; renamed `iic-osic-mcp`.

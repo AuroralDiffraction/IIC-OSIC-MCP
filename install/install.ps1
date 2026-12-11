@@ -37,18 +37,28 @@ function AskYes($q, $default = $true) {
 
 # --- python (avoid the Microsoft Store stub, which Claude cannot start)
 function Find-Python {
+    # The probe must not contain double quotes: Windows PowerShell 5.1 (powershell.exe, which
+    # `irm | iex` runs in) mangles embedded quotes in arguments to native programs, which broke an
+    # earlier version of this check on every Python. It also must not stop on stderr output.
+    $probe = 'import sys; print(sys.executable) if sys.version_info >= (3, 8) else None'
     $cands = @(
         @{ Exe = 'py';      Pre = @('-3') },
         @{ Exe = 'python';  Pre = @() },
         @{ Exe = 'python3'; Pre = @() }
     )
-    foreach ($c in $cands) {
-        if (-not (Get-Command $c.Exe -ErrorAction SilentlyContinue)) { continue }
-        $argv = $c.Pre + @('-c', 'import sys; print(sys.executable if sys.version_info >= (3, 8) else "")')
-        try { $exe = & $c.Exe @argv 2>$null } catch { continue }
-        if ($exe) { $exe = "$exe".Trim() }
-        if ($exe -and ($exe -notmatch 'WindowsApps') -and (Test-Path $exe)) { return $exe }
-    }
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        foreach ($c in $cands) {
+            if (-not (Get-Command $c.Exe -ErrorAction SilentlyContinue)) { continue }
+            $argv = $c.Pre + @('-c', $probe)
+            try { $out = & $c.Exe @argv 2>$null } catch { continue }
+            if ($LASTEXITCODE -ne 0 -or -not $out) { continue }
+            $exe = ("$out" -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1).Trim()
+            # Running the probe proves it is a real interpreter; the Microsoft Store *stub* never
+            # gets here (it prints nothing). A Store-installed Python (WindowsApps alias) is fine.
+            if ($exe) { return $exe }
+        }
+    } finally { $ErrorActionPreference = $old }
     return $null
 }
 $Py = Find-Python
