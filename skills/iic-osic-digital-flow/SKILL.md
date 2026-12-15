@@ -1,6 +1,6 @@
 ---
 name: iic-osic-digital-flow
-description: Example digital flow for the iic-osic-tools MCP server, reusable as a template: Verilog RTL to a sign-off-clean GDSII on sky130A with LibreLane (Yosys, OpenROAD, Magic, KLayout, Netgen) in IIC-OSIC-TOOLS, with debugged kit scripts. Covers synthesizable RTL, Verilator lint, self-checking Icarus testbenches, gate-level simulation, LibreLane configuration, multi-corner timing closure (setup, hold, max slew, max fanout, antenna), DRC/LVS/XOR sign-off, layout renders, waveform plots, iteration logs and IEEE-style reports. Includes the UART controller reference workflow. Use it whenever the user asks to design, verify, synthesize, place and route, harden or tape out a digital block (UART, SPI, I2C, FIFO, counter, FSM, ALU, CPU core, accelerator...) in the open-source flow, mentions LibreLane, OpenLane, OpenROAD, Yosys, RTL-to-GDS or sky130 standard cells, or needs to fix a LibreLane timing, slew, DRC or LVS failure Load the iic-osic-tools skill too, for the connection, PDK selection and generic flows.
+description: "Example digital flow for the iic-osic-tools MCP server, reusable as a template: Verilog RTL to a sign-off-clean GDSII on sky130A with LibreLane (Yosys, OpenROAD, Magic, KLayout, Netgen) in IIC-OSIC-TOOLS, with debugged kit scripts. Covers synthesizable RTL, Verilator lint, self-checking Icarus testbenches, gate-level simulation, LibreLane configuration, multi-corner timing closure (setup, hold, max slew, max fanout, antenna), DRC/LVS/XOR sign-off, layout renders, waveform plots, iteration logs and IEEE-style reports. Includes the UART controller reference workflow. Use it whenever the user asks to design, verify, synthesize, place and route, harden or tape out a digital block (UART, SPI, I2C, FIFO, counter, FSM, ALU, CPU core, accelerator...) in the open-source flow, mentions LibreLane, OpenLane, OpenROAD, Yosys, RTL-to-GDS or sky130 standard cells, or needs to fix a LibreLane timing, slew, DRC or LVS failure Load the iic-osic-tools skill too, for the connection, PDK selection and generic flows."
 ---
 
 # Example digital flow: RTL to GDS in sky130A via the IIC-OSIC-TOOLS MCP server
@@ -35,6 +35,13 @@ The **default PDK is ihp-sg13g2**: always pass `--pdk sky130A --scl sky130_fd_sc
 Claude's side** (check `%USERPROFILE%\eda\designs` with a file tool), write and read files there
 directly: it saves the `write_file` round trips and lets you open PNG/PDF results without the
 screenshot channel.
+
+**Server 3.0 native tools** cover the routine steps without shell plumbing: `verilog_lint`,
+`verilog_sim` (`gate_level=true` adds the cell models), `yosys_synth` (area and cell statistics
+against the typical liberty), `librelane_run` (starts the flow as a job) and `librelane_report`
+(per-corner slack, slew/cap/fanout, antenna, DRC/LVS/XOR, verdict and the render). Arguments: the
+**iic-osic-tools** skill's `references/native-tools.md`. The kit scripts below still work and add
+the iteration log, timing diagnosis and report.
 
 ## 1. Ground rules (why they matter)
 

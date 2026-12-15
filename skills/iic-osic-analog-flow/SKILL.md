@@ -1,6 +1,6 @@
 ---
 name: iic-osic-analog-flow
-description: Example analog flow for the iic-osic-tools MCP server, reusable as a template. Takes op amps and OTAs in the sky130A open PDK inside IIC-OSIC-TOOLS from specs to signed-off layout with debugged kit scripts. Covers gm/Id sizing, single-ended and fully differential OTAs (folded and telescopic cascode, CMFB design and Middlebrook loop gain), ngspice characterization (AC, CMRR/PSRR, noise, transient, 45 PVT corners, Monte Carlo), generated xschem schematics, scripted magic layout with a maze router, DRC, netgen LVS, RC extraction, post-layout simulation and IEEE-style reports. Includes the telescopic-cascode fully differential OTA reference workflow. Use it whenever the user asks to design, size, simulate, lay out or verify an op amp, OTA, amplifier, CMFB or bias circuit with open-source tools, or wants a worked example of a full analog flow. Load the iic-osic-tools skill too, for the connection, PDK selection and generic flows.
+description: "Example analog flow for the iic-osic-tools MCP server, reusable as a template. Takes op amps and OTAs in the sky130A open PDK inside IIC-OSIC-TOOLS from specs to signed-off layout with debugged kit scripts. Covers gm/Id sizing, single-ended and fully differential OTAs (folded and telescopic cascode, CMFB design and Middlebrook loop gain), ngspice characterization (AC, CMRR/PSRR, noise, transient, 45 PVT corners, Monte Carlo), generated xschem schematics, scripted magic layout with a maze router, DRC, netgen LVS, RC extraction, post-layout simulation and IEEE-style reports. Includes the telescopic-cascode fully differential OTA reference workflow. Use it whenever the user asks to design, size, simulate, lay out or verify an op amp, OTA, amplifier, CMFB or bias circuit with open-source tools, or wants a worked example of a full analog flow. Load the iic-osic-tools skill too, for the connection, PDK selection and generic flows."
 ---
 
 # Example analog flow: OTAs in sky130A via the IIC-OSIC-TOOLS MCP server
@@ -22,6 +22,15 @@ Its tools appear as `mcp__remote-devices__iic-osic-tools__*` in linked cloud ses
 one ToolSearch `select:` call). Start with `environment`, then confirm this flow's tools:
 `run_command` with `source /foss/designs/<proj>/env.sh; which xschem ngspice magic netgen; ls /foss/designs`.
 If the tools are missing, see that skill's `references/container-and-mcp.md` (one-line installer).
+
+**Server 3.0 native tools** do several steps below without the kit's scripts: `xschem_netlist`
+(add `lvs=true` for the LVS netlist), `ngspice_run` (prints every `.meas`, writes one raw file with
+all plots), `plot_waveforms`, `magic_drc`, `klayout_drc`, `magic_extract` (`lvs`/`pex`/`rcx`),
+`netgen_lvs`, `parasitic_report` (outp/outn symmetry), `layout_render`. Use them for checks and
+quick looks; keep the kit scripts for what they automate (sizing, layout generation, suites). Before
+and after drawing layout, read the **iic-osic-tools** skill's `references/analog-layout-guide.md`
+(matching, dummies, LDE, routing symmetry, guard rings, EM/IR, antenna) and judge the result with
+its §9 checklist.
 
 Container facts that matter here: designs in `/foss/designs` (the host's `eda/designs` folder,
 persistent), default PDK **ihp-sg13g2**, so always `source $PROJ/env.sh` (it sets sky130A) or pass

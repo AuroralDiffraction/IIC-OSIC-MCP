@@ -1,6 +1,6 @@
 ---
 name: iic-osic-tools
-description: Drive the open-source IC design tools in the user's IIC-OSIC-TOOLS Docker container through the iic-osic-tools MCP server (environment, run_command, start_job, job_status, stop_job, write_file, read_file, view_image, launch_gui, screenshot) for agentic, end-to-end analog, digital and mixed-signal IC design on open PDKs (sky130A, gf180mcuD, ihp-sg13g2, ihp-sg13cmos5l, ics55, asap7). Covers PDK selection, xschem/ngspice/Xyce simulation, magic/KLayout layout, DRC, netgen/KLayout LVS, parasitic extraction, RTL simulation (Icarus, Verilator, cocotb), Yosys synthesis, LibreLane/OpenROAD RTL-to-GDS, long jobs and getting results out. Use it whenever the user mentions IIC-OSIC-TOOLS, an open PDK, or one of these tools, asks to design, simulate, synthesize, lay out or verify a circuit or chip with open-source tools, or needs to set up or troubleshoot the MCP connection. Worked examples: iic-osic-analog-flow (OTA, sizing to post-layout) and iic-osic-digital-flow (UART, RTL to sign-off GDS).
+description: "Drive the open-source IC design tools in the user's IIC-OSIC-TOOLS Docker container through the iic-osic-tools MCP server (native tools such as xschem_netlist, ngspice_run, plot_waveforms, magic_drc, klayout_drc, magic_extract, netgen_lvs, parasitic_report, layout_render, verilog_sim, yosys_synth, librelane_run/report, plus run_command and jobs) for agentic analog, digital and mixed-signal IC design on open PDKs (sky130A, gf180mcuD, ihp-sg13g2, ihp-sg13cmos5l, ics55, asap7). Covers PDK selection, simulation, layout and analog layout practice with a checklist for judging a layout, DRC, LVS, parasitic extraction, RTL simulation, synthesis and LibreLane RTL-to-GDS. Use it whenever the user mentions IIC-OSIC-TOOLS, an open PDK or one of these tools, asks to design, simulate, lay out or verify a circuit or chip with open-source tools, or needs the MCP connection set up. Examples: iic-osic-analog-flow, iic-osic-digital-flow."
 ---
 
 # Open-source IC design in IIC-OSIC-TOOLS via MCP
@@ -40,6 +40,22 @@ The tools appear as `…iic-osic-tools__<tool>` (in a cloud session linked to th
 | `view_image(path, max_width?)` | plots, layout renders, waveforms you rendered to PNG | PNG/JPEG/GIF/WebP; others converted |
 | `launch_gui(command, workdir?, pdk?)` | *showing* xschem, KLayout, magic, GTKWave | detached; a headless Xvfb is started if needed |
 | `screenshot()` | capture that display | wait 1–2 s after `launch_gui` |
+
+**Native EDA tools (server 3.0).** Prefer these over hand-written scripts: each runs one program
+in batch mode and returns a parsed digest, and pictures where useful. All take `workdir`, `pdk`,
+`std_cell_library`; the long ones take `background=true` (runs as a job). Details, argument lists
+and full analog/digital chains: `references/native-tools.md`.
+
+| stage | tools |
+|---|---|
+| schematic | `xschem_netlist` (simulation or LVS netlist), `xschem_export` (PNG/SVG/PDF) |
+| simulation | `ngspice_run` (errors, every `.meas`, raw file with all plots), `plot_waveforms` (raw/VCD/CSV → PNG, `db()`, `ph()`, `a-b`) |
+| layout checks | `magic_drc`, `klayout_drc` (PDK sign-off decks), `layout_render`, `layout_info` |
+| LVS / PEX | `magic_extract` (lvs / pex / rcx), `netgen_lvs`, `parasitic_report` (per-net C, matched-pair symmetry) |
+| digital | `verilog_lint`, `verilog_sim` (RTL or gate-level), `yosys_synth`, `librelane_run`, `librelane_report` |
+
+If they are not in the tool list, the user's server is older: use `run_command` with the commands in
+the flow references and suggest re-running the installer.
 
 Ground rules, each learned the hard way:
 1. **PDK per call.** The container default is usually `ihp-sg13g2` (and `$DESIGNS/.designinit` may
@@ -86,10 +102,13 @@ small `env.sh` (sets `PROJ`, runs `source sak-pdk-script.sh <pdk>`, plus tool se
 `README.md` of rerun commands. Fix specifications up front and tell the user what you assumed.
 
 **Analog / custom** (`references/analog-flow.md`):
-specs → device characterization (gm/Id) → sizing → schematic (xschem, netlist with `xschem -q -x -n`)
-→ ngspice/Xyce simulation (OP, AC, noise, transient, corners, Monte Carlo) → layout (magic scripted
-or KLayout PCells) → DRC (magic or KLayout decks) → LVS (netgen, or KLayout for IHP) → PEX
-(magic `ext2spice` / KLayout) → post-layout simulation → report. A complete worked example with
+specs → device characterization (gm/Id) → sizing → schematic (xschem; `xschem_netlist`)
+→ ngspice/Xyce simulation (OP, AC, noise, transient, corners, Monte Carlo; `ngspice_run`,
+`plot_waveforms`) → layout (magic scripted or KLayout PCells), following
+`references/analog-layout-guide.md` (matching, dummies, LDE, symmetric routing, guard rings,
+EM/IR, antenna) → DRC (`magic_drc`, `klayout_drc`) → LVS (`magic_extract` + `netgen_lvs`, or
+KLayout for IHP) → PEX (`magic_extract` pex/rcx) and symmetry (`parasitic_report`) → post-layout
+simulation → judge the layout with the guide's §9 checklist → report. A complete worked example with
 reusable scripts: the **iic-osic-analog-flow** skill (telescopic-cascode fully differential OTA and
 folded-cascode op amp in sky130A, schematic to RC-extracted verification and IEEE report).
 
@@ -124,6 +143,8 @@ and its power straps compatible with the PDN.
 
 ## Files
 
+- `references/native-tools.md`: the native EDA tools, their arguments and outputs, analog and digital chains.
+- `references/analog-layout-guide.md`: how to lay out analog circuits properly (matching, common centroid, dummies, WPE/LOD, routing symmetry, guard rings, EM/IR, antenna) and a checklist for judging a layout with the native tools.
 - `references/container-and-mcp.md`: install (one-line and interactive), configuration, tool behaviour, display modes, long jobs, moving files.
 - `references/pdks.md`: per-PDK paths, ngspice includes (tested), device names, setup files, licences.
 - `references/analog-flow.md`: generic analog commands for each step, per PDK.

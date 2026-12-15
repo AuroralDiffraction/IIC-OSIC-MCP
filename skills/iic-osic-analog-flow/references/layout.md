@@ -1,5 +1,9 @@
 # Scripted layout, DRC, LVS, PEX (magic + netgen)
 
+General analog layout practice (matching, dummies, LDE, symmetric routing, guard rings, EM/IR,
+antenna) and the checklist for judging a layout are in the **iic-osic-tools** skill:
+`references/analog-layout-guide.md`. This file documents how this kit builds and checks its layouts.
+
 No analog layout generator is installed (no ALIGN or glayout; gdsfactory has no sky130 analog
 pcells), so `$PROJ/scripts/build_layout.py` does it.
 

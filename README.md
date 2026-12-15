@@ -35,10 +35,14 @@ and writes up the results, all inside your own container. Any AI tool that speak
 
 ```
 AI assistant / coding agent (any MCP client)
-   │  MCP: environment · run_command · start_job · job_status · stop_job
+   │  MCP: native EDA tools  xschem_netlist · ngspice_run · plot_waveforms · magic_drc
+   │       klayout_drc · magic_extract · netgen_lvs · parasitic_report · layout_render
+   │       verilog_lint · verilog_sim · yosys_synth · librelane_run · librelane_report …
+   │       shell + files       environment · run_command · start_job · job_status
    │       write_file · read_file · view_image · launch_gui · screenshot
    ▼
 server/iic_osic_mcp.py   stdio, Python standard library only; runs only docker ps / inspect / exec
+server/eda_helper.py     copied into the container: drives each tool in batch mode, parses its output
    ▼
 IIC-OSIC-TOOLS container   /foss/designs = your designs folder   /foss/pdks = open PDKs
 ```
@@ -77,7 +81,10 @@ after `bash -s --`, or with `-SetupArgs` in PowerShell):
 | `--tag 2026.11` | pin the image version (default `latest`) |
 | `--designs PATH` | host designs folder (default `~/eda/designs`) |
 | `--web-port 8080`, `--vnc-port 0` | change or disable the noVNC / VNC ports |
-| `--client desktop\|code\|all\|none` | clients the installer registers itself (Claude Desktop, Claude Code); `none` for other tools |
+| `--client desktop,code,pi,omp,dsh` | AI tools to register the MCP server with: Claude Desktop, Claude Code, pi, omp (oh-my-pi), dsh (DeepSeek Harness); `auto` (default: the ones installed), `all` or `none` |
+| `--skills-to agents,claude,pi,omp,dsh,codex` | skill folders (below); `auto` (default: `~/.agents/skills`, plus Claude Code's and dsh's folders if installed), `all` or `none` |
+| `--skills-path DIR` | also install the skills into this folder (repeatable) |
+| `--dsh-profile web` | dsh profile to register with (default `web`, else the first one) |
 | `--no-container`, `--no-mcp`, `--no-skills` | skip a stage (e.g. you already run the container) |
 | `--deploy-kits` | copy the analog and digital example kits into the container |
 | `--engine podman` | use Podman instead of Docker |
@@ -99,7 +106,11 @@ step-by-step mode) and another port (`--web-port 8080`); a native VNC client can
 
 ## Connecting other AI tools
 
-The installer edits the configuration of Claude Desktop and Claude Code itself. Every other MCP
+The installer registers the server itself with **Claude Desktop** (`claude_desktop_config.json`),
+**Claude Code** (`claude mcp add`), **pi** (`~/.pi/agent/mcp.json`), **omp** / oh-my-pi
+(`~/.omp/agent/mcp.json`) and **dsh** / DeepSeek Harness (an `@deepseek-ai/dsh-mcp-client` entry in
+`~/.dsh/profiles/<profile>/cordis.patch.yml`, plus `dsh plugin add` for that client if the `dsh` CLI is
+found). It keeps the other servers in those files and writes a `.bak` copy first. Every other MCP
 client takes the same three facts: **command** = a Python 3.8+ interpreter, **args** = the path to
 `iic_osic_mcp.py`, optional **env** variables. Set up the container and server without registering
 anything, then print entries with your real paths:
@@ -166,8 +177,20 @@ without any AI tool with `python ~/.iic-osic-mcp/server/iic_osic_mcp.py --check`
 ### Giving the agent the skills
 The skills are plain Markdown instructions with reference files and scripts
 (`skills/<name>/SKILL.md` + `references/`), in the Agent Skills folder format:
-- Tools that load skills folders (Claude Code `~/.claude/skills/`, and others that support the format):
-  the installer copies them for Claude Code; copy `skills/*` to your tool's skills folder otherwise.
+- Tools that load skills folders: the installer asks where to put them (`--skills-to`):
+
+  | key | folder | read by |
+  |---|---|---|
+  | `agents` | `~/.agents/skills` | the shared Agent Skills folder: pi, omp, Codex and other agents |
+  | `claude` | `~/.claude/skills` | Claude Code |
+  | `pi` | `~/.pi/agent/skills` | pi only |
+  | `omp` | `~/.omp/agent/skills` | omp only |
+  | `dsh` | `~/.dsh/skills` | dsh |
+  | `codex` | `~/.codex/skills` | Codex only |
+
+  The default is `agents`, plus `claude` and `dsh` when those tools are installed. Pick `pi` or `omp`
+  instead of `agents` only if you want the skills in that one tool: they also read `~/.agents/skills`,
+  so installing to both loads every skill twice. Any other folder: `--skills-path DIR`.
 - Apps that accept uploaded skills (e.g. claude.ai / Claude Desktop under Settings → Capabilities →
   Skills): upload `dist/iic-osic-tools.skill`, `dist/iic-osic-analog-flow.skill` and
   `dist/iic-osic-digital-flow.skill` (zip files made
@@ -192,6 +215,25 @@ Projects live in `/foss/designs/<project>` (your designs folder), each with a RE
 
 ## The MCP server
 
+**Native EDA tools.** The agent calls the tools directly instead of writing wrapper scripts. Each
+one runs a program in batch mode in the container and returns a parsed digest, with a picture where
+one helps. All of them take `pdk=` and `workdir=`; the long ones take `background=true`.
+
+| tool | what it returns |
+|---|---|
+| `xschem_netlist` / `xschem_export` | SPICE / Verilog / LVS netlist with subcircuits and messages; schematic as PNG / SVG / PDF |
+| `ngspice_run` | errors, every `.meas` value (and those that printed nothing), one raw file with all plots |
+| `plot_waveforms` | PNG of signals from raw / VCD / CSV, with `db()`, `ph()`, `a-b`, and min/max/last |
+| `magic_drc` / `klayout_drc` | violations per rule with locations; KLayout uses each PDK's sign-off deck (sky130A, gf180mcu, IHP) |
+| `magic_extract` / `netgen_lvs` | LVS, C or RC-extracted netlists; MATCH / MISMATCH with device and net counts and mismatch context |
+| `parasitic_report` | capacitance per net, largest couplings, symmetry of matched pairs (outp/outn) and what breaks it |
+| `layout_render` / `layout_info` | layout PNG with PDK layer colours (layer filter, zoom region); cells, size, layers, pin labels |
+| `verilog_lint` / `verilog_sim` | Verilator lint by warning type; Icarus run with PASS/FAIL verdict, RTL or gate-level |
+| `yosys_synth` | area and cell statistics against the PDK's typical liberty |
+| `librelane_run` / `librelane_report` | RTL-to-GDS as a job; per-corner slack, slew/cap/fanout, antenna, DRC/LVS/XOR, verdict, render |
+
+Shell and file tools for everything else:
+
 | tool | purpose |
 |---|---|
 | `environment` | container, image version, active/installed PDKs, tools, cores, display mode, existing projects |
@@ -212,7 +254,7 @@ matching container. The agent never needs, and should never type, the VNC passwo
 
 | skill | what it holds |
 |---|---|
-| [`iic-osic-tools`](skills/iic-osic-tools/SKILL.md) | generic: using the MCP tools, PDK selection and per-PDK model includes (tested on 2026.11), analog and digital flow recipes, LibreLane, mixed-signal integration, troubleshooting |
+| [`iic-osic-tools`](skills/iic-osic-tools/SKILL.md) | generic: using the MCP tools (native tool reference), PDK selection and per-PDK model includes (tested on 2026.11), analog and digital flow recipes, LibreLane, mixed-signal integration, an **analog layout guide** (matching, common centroid, dummies, WPE/LOD, symmetric routing, guard rings, EM/IR, antenna) with a checklist for judging a layout, troubleshooting |
 | [`iic-osic-analog-flow`](skills/iic-osic-analog-flow/SKILL.md) | **example analog flow**: op amps and OTAs in sky130A from gm/Id sizing to RC-extracted verification and an IEEE report, with debugged kit scripts (design, simulation suite, schematic generator, layout generator with router, diagnostics, report templates) |
 | [`iic-osic-digital-flow`](skills/iic-osic-digital-flow/SKILL.md) | **example digital flow**: Verilog RTL to sign-off-clean GDS in sky130A with LibreLane, with debugged kit scripts (lint + self-checking simulation, gate-level simulation, config template, timing diagnosis, multi-corner closure, layout render, VCD plots, report template) |
 
@@ -259,9 +301,10 @@ DRC 0, LVS match.
 ## Repository layout
 ```
 server/iic_osic_mcp.py         the MCP server
+server/eda_helper.py           container side of the native EDA tools (copied in on first use)
 install/                       install.sh, install.ps1 (one-line), setup.py (quick / --interactive /
                                --print-config), package_skill.py, deploy_kit.py
-skills/iic-osic-tools/         generic skill (+ references: container, PDKs, analog, digital, troubleshooting)
+skills/iic-osic-tools/         generic skill (+ references: native tools, container, PDKs, analog, layout guide, digital, troubleshooting)
 skills/iic-osic-analog-flow/   example analog flow (kits, report templates, reference designs)
 skills/iic-osic-digital-flow/  example digital flow (kit, report template, UART reference design)
 docs/examples/                 uart/, telescopic-ota/, folded-cascode-opamp/: walkthroughs and reports

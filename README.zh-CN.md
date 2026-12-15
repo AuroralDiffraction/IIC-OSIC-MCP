@@ -32,10 +32,14 @@
 
 ```
 AI 助手 / 编程智能体（任意 MCP 客户端）
-   │  MCP: environment · run_command · start_job · job_status · stop_job
+   │  MCP: 原生 EDA 工具  xschem_netlist · ngspice_run · plot_waveforms · magic_drc
+   │       klayout_drc · magic_extract · netgen_lvs · parasitic_report · layout_render
+   │       verilog_lint · verilog_sim · yosys_synth · librelane_run · librelane_report …
+   │       shell 与文件     environment · run_command · start_job · job_status
    │       write_file · read_file · view_image · launch_gui · screenshot
    ▼
 server/iic_osic_mcp.py   stdio，仅用 Python 标准库；只执行 docker ps / inspect / exec
+server/eda_helper.py     复制到容器中：以批处理方式驱动各工具并解析输出
    ▼
 IIC-OSIC-TOOLS 容器   /foss/designs = 你的设计文件夹   /foss/pdks = 开源 PDK
 ```
@@ -76,7 +80,10 @@ PowerShell 中通过 `-SetupArgs` 传入）：
 | `--tag 2026.11` | 固定镜像版本（默认 `latest`） |
 | `--designs PATH` | 主机上的设计文件夹（默认 `~/eda/designs`） |
 | `--web-port 8080`、`--vnc-port 0` | 更改或关闭 noVNC / VNC 端口 |
-| `--client desktop\|code\|all\|none` | 安装程序自动注册的客户端（Claude Desktop、Claude Code）；使用其他工具时选 `none` |
+| `--client desktop,code,pi,omp,dsh` | 要注册 MCP 服务器的 AI 工具：Claude Desktop、Claude Code、pi、omp（oh-my-pi）、dsh（DeepSeek Harness）；`auto`（默认：已安装的工具）、`all` 或 `none` |
+| `--skills-to agents,claude,pi,omp,dsh,codex` | 技能文件夹（见下文）；`auto`（默认：`~/.agents/skills`，已安装时再加上 Claude Code 和 dsh 的文件夹）、`all` 或 `none` |
+| `--skills-path DIR` | 另外把技能安装到这个文件夹（可重复） |
+| `--dsh-profile web` | 要注册的 dsh 配置档（默认 `web`，没有则用第一个） |
 | `--no-container`、`--no-mcp`、`--no-skills` | 跳过某个阶段（例如你已经在运行容器） |
 | `--deploy-kits` | 把模拟和数字示例工具包复制进容器 |
 | `--engine podman` | 用 Podman 代替 Docker |
@@ -98,7 +105,11 @@ PowerShell 中通过 `-SetupArgs` 传入）：
 <a id="other-ai-tools"></a>
 ## 接入其他 AI 工具
 
-安装程序会自动修改 Claude Desktop 和 Claude Code 的配置。其他 MCP 客户端都只需要同样三项信息：
+安装程序会自动把服务器注册到 **Claude Desktop**（`claude_desktop_config.json`）、**Claude Code**（`claude mcp add`）、
+**pi**（`~/.pi/agent/mcp.json`）、**omp** / oh-my-pi（`~/.omp/agent/mcp.json`）和 **dsh** / DeepSeek Harness
+（在 `~/.dsh/profiles/<profile>/cordis.patch.yml` 中添加一条 `@deepseek-ai/dsh-mcp-client` 条目；如果找到 `dsh`
+命令行，还会用 `dsh plugin add` 安装该客户端插件）。它会保留这些文件中的其他服务器，并先写一份 `.bak` 备份。
+其他 MCP 客户端都只需要同样三项信息：
 **command** 是一个 Python 3.8+ 解释器，**args** 是 `iic_osic_mcp.py` 的路径，以及可选的 **env** 环境变量。
 先只安装容器和服务器、不注册任何客户端，再输出填好真实路径的配置：
 
@@ -162,8 +173,20 @@ IIC_PDK = "sky130A"
 ### 给智能体加上技能
 技能是普通的 Markdown 说明加上参考文件和脚本（`skills/<name>/SKILL.md` + `references/`），采用 Agent Skills
 文件夹格式：
-- 能加载技能文件夹的工具（Claude Code 的 `~/.claude/skills/`，以及其他支持该格式的工具）：安装程序会为
-  Claude Code 复制好；其他工具请把 `skills/*` 复制到该工具的技能文件夹。
+- 能加载技能文件夹的工具：安装程序会询问要装到哪里（`--skills-to`）：
+
+  | 名称 | 文件夹 | 读取它的工具 |
+  |---|---|---|
+  | `agents` | `~/.agents/skills` | 共享的 Agent Skills 文件夹：pi、omp、Codex 等智能体 |
+  | `claude` | `~/.claude/skills` | Claude Code |
+  | `pi` | `~/.pi/agent/skills` | 仅 pi |
+  | `omp` | `~/.omp/agent/skills` | 仅 omp |
+  | `dsh` | `~/.dsh/skills` | dsh |
+  | `codex` | `~/.codex/skills` | 仅 Codex |
+
+  默认是 `agents`，已安装 Claude Code 和 dsh 时再加上 `claude` 和 `dsh`。只有想让技能只出现在 pi 或 omp 中时，才选
+  `pi` 或 `omp` 代替 `agents`：它们也会读取 `~/.agents/skills`，两处都装的话每个技能会加载两次。其他文件夹：
+  `--skills-path DIR`。
 - 支持上传技能的应用（例如 claude.ai / Claude Desktop 的 Settings → Capabilities → Skills）：上传
   `dist/iic-osic-tools.skill`、`dist/iic-osic-analog-flow.skill` 和 `dist/iic-osic-digital-flow.skill`
   （由安装程序或 `python install/package_skill.py` 生成的 zip 文件）。
@@ -185,6 +208,24 @@ IIC_PDK = "sky130A"
 
 ## MCP 服务器
 
+**原生 EDA 工具。** 智能体直接调用这些工具，不必自己编写包装脚本。每个工具在容器中以批处理方式运行一个程序，
+返回解析后的摘要，需要时附带图片。所有工具都接受 `pdk=` 和 `workdir=`；耗时较长的工具接受 `background=true`。
+
+| 工具 | 返回内容 |
+|---|---|
+| `xschem_netlist` / `xschem_export` | SPICE / Verilog / LVS 网表及子电路和提示信息；原理图的 PNG / SVG / PDF |
+| `ngspice_run` | 错误、每个 `.meas` 的结果（以及没有输出结果的 `.meas`）、包含全部分析的 raw 文件 |
+| `plot_waveforms` | 从 raw / VCD / CSV 绘制信号的 PNG，支持 `db()`、`ph()`、`a-b`，并给出最小 / 最大 / 末值 |
+| `magic_drc` / `klayout_drc` | 按规则统计的违例及位置；KLayout 使用各 PDK 的签核规则文件（sky130A、gf180mcu、IHP） |
+| `magic_extract` / `netgen_lvs` | LVS、C 或 RC 提取网表；MATCH / MISMATCH、器件和网络数量以及不匹配处的上下文 |
+| `parasitic_report` | 每个网络的电容、最大耦合电容、匹配网络对（outp/outn）的对称性及其破坏来源 |
+| `layout_render` / `layout_info` | 按 PDK 图层颜色渲染的版图 PNG（可筛选图层、放大区域）；单元、尺寸、图层、引脚标签 |
+| `verilog_lint` / `verilog_sim` | 按警告类型汇总的 Verilator lint；Icarus 仿真及 PASS/FAIL 结论，支持 RTL 或门级 |
+| `yosys_synth` | 基于 PDK 典型工艺角 liberty 的面积和单元统计 |
+| `librelane_run` / `librelane_report` | 以后台任务运行 RTL 到 GDS；各工艺角时序裕量、slew/cap/fanout、天线、DRC/LVS/XOR、结论和版图渲染 |
+
+其他工作使用 shell 和文件工具：
+
 | 工具 | 用途 |
 |---|---|
 | `environment` | 容器、镜像版本、当前及已安装的 PDK、工具、核数、显示模式、已有项目 |
@@ -204,7 +245,7 @@ IIC_PDK = "sky130A"
 
 | 技能 | 内容 |
 |---|---|
-| [`iic-osic-tools`](skills/iic-osic-tools/SKILL.md) | 通用技能：MCP 工具的用法、PDK 选择以及各 PDK 的模型引用方式（在 2026.11 上测试过）、模拟和数字流程要点、LibreLane、混合信号集成、故障排查 |
+| [`iic-osic-tools`](skills/iic-osic-tools/SKILL.md) | 通用技能：MCP 工具的用法（原生工具参考）、PDK 选择以及各 PDK 的模型引用方式（在 2026.11 上测试过）、模拟和数字流程要点、LibreLane、混合信号集成、**模拟版图指南**（匹配、共质心、dummy 器件、WPE/LOD、对称布线、保护环、电迁移/IR 压降、天线效应）及评判版图质量的检查清单、故障排查 |
 | [`iic-osic-analog-flow`](skills/iic-osic-analog-flow/SKILL.md) | **模拟流程示例**：sky130A 上的运放和 OTA，从 gm/Id 尺寸设计到 RC 寄生提取后的验证和 IEEE 报告，附经过调试的工具包脚本（设计、仿真套件、原理图生成、带布线器的版图生成、诊断、报告模板） |
 | [`iic-osic-digital-flow`](skills/iic-osic-digital-flow/SKILL.md) | **数字流程示例**：在 sky130A 上用 LibreLane 把 Verilog RTL 实现为通过签核的 GDS，附经过调试的工具包脚本（lint + 自检仿真、门级仿真、配置模板、时序诊断、多工艺角时序收敛、版图渲染、VCD 波形图、报告模板） |
 
@@ -250,9 +291,10 @@ IIC_PDK = "sky130A"
 ## 仓库结构
 ```
 server/iic_osic_mcp.py         MCP 服务器
+server/eda_helper.py           原生 EDA 工具的容器端（首次使用时复制进容器）
 install/                       install.sh、install.ps1（一行安装）、setup.py（快速 / --interactive /
                                --print-config）、package_skill.py、deploy_kit.py
-skills/iic-osic-tools/         通用技能（+ 参考：容器、PDK、模拟、数字、故障排查）
+skills/iic-osic-tools/         通用技能（+ 参考：原生工具、容器、PDK、模拟、版图指南、数字、故障排查）
 skills/iic-osic-analog-flow/   模拟流程示例（工具包、报告模板、参考设计）
 skills/iic-osic-digital-flow/  数字流程示例（工具包、报告模板、UART 参考设计）
 docs/examples/                 uart/、telescopic-ota/、folded-cascode-opamp/：详细说明和报告

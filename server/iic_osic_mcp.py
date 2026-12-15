@@ -20,6 +20,12 @@ Tools
   launch_gui    start a GUI program detached on the container's X display
   screenshot    capture that display as a PNG
 
+Native EDA tools (each drives one program in batch mode and returns parsed results; the work
+is done by eda_helper.py, which this server copies into the container on first use)
+  xschem_netlist  xschem_export  ngspice_run  plot_waveforms
+  magic_drc  magic_extract  netgen_lvs  parasitic_report  klayout_drc  layout_render  layout_info
+  verilog_lint  verilog_sim  yosys_synth  librelane_run  librelane_report
+
 Environment variables (all optional)
   IIC_CONTAINER   container name; default: the one running container whose name or image
                   contains IIC_MATCH
@@ -35,6 +41,7 @@ Environment variables (all optional)
                   "[INFO] Final PATH" banner in every result
 """
 import base64
+import hashlib
 import json
 import os
 import re
@@ -42,9 +49,10 @@ import shlex
 import subprocess
 import sys
 import threading
+import time
 
 SERVER_NAME = "iic-osic-tools"
-SERVER_VERSION = "2.0.0"
+SERVER_VERSION = "3.0.0"
 DOCKER = os.environ.get("IIC_DOCKER", "docker")
 MATCH = os.environ.get("IIC_MATCH", "iic-osic-tools").lower()
 DEFAULT_PDK = os.environ.get("IIC_PDK", "").strip()
@@ -432,6 +440,99 @@ def tool_screenshot(args):
                          "data": base64.b64encode(r.stdout).decode("ascii")}], "isError": False}
 
 
+# ---------------------------------------------------------------- native EDA tools
+
+HELPER_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "eda_helper.py")
+HELPER_MARK = b"@@IIC_RESULT@@"
+_helper_ok = set()
+_helper_lock = threading.Lock()
+
+
+def helper_source():
+    try:
+        with open(HELPER_FILE, "rb") as f:
+            return f.read()
+    except OSError:
+        raise ToolError(f"eda_helper.py is missing next to the server ({HELPER_FILE}). Re-run the "
+                        "installer: the native EDA tools need both files.")
+
+
+def ensure_helper(container):
+    """Copy eda_helper.py into the container once (content-addressed under /tmp/iic_mcp)."""
+    src = helper_source()
+    path = f"/tmp/iic_mcp/eda_helper_{hashlib.sha256(src).hexdigest()[:12]}.py"
+    key = (container, path)
+    with _helper_lock:
+        if key in _helper_ok:
+            return path
+        script = (f'f={path}; [ -s "$f" ] && exit 0; mkdir -p /tmp/iic_mcp && chmod 1777 /tmp/iic_mcp 2>/dev/null; '
+                  'cat > "$f.$$" && mv -f "$f.$$" "$f"')
+        r = run(exec_args(container, "/", "-i") + ["bash", "-c", script], 60, input_bytes=src)
+        if r.returncode != 0:
+            raise ToolError("Could not copy eda_helper.py into the container: " + dec(r.stderr).strip())
+        _helper_ok.add(key)
+        return path
+
+
+HOST_ONLY_ARGS = ("workdir", "pdk", "std_cell_library", "background", "job_name")
+
+
+def native(tool, default_timeout=600):
+    def handler(args):
+        c = find_container()
+        helper = ensure_helper(c)
+        workdir = args.get("workdir") or WORKDIR
+        payload = {k: v for k, v in args.items() if k not in HOST_ONLY_ARGS}
+        b64 = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
+        call = f"python3 {helper} {tool} {b64}"
+        if args.get("background"):
+            name = args.get("job_name") or f"{tool}-{time.strftime('%Y%m%d-%H%M%S')}"
+            return tool_start_job({"name": name, "command": call + " --text", "workdir": workdir,
+                                   "pdk": args.get("pdk"), "std_cell_library": args.get("std_cell_library")})
+        timeout = int(args.get("timeout_s") or default_timeout) + 60
+        script = pdk_prefix(args.get("pdk"), args.get("std_cell_library")) + "exec " + call
+        r = run(exec_args(c, workdir) + ["bash", "-lc", script], timeout)
+        out = r.stdout or b""
+        i = out.rfind(HELPER_MARK)
+        if i < 0:
+            raise ToolError(f"{tool} returned no result (exit {r.returncode}).\n" +
+                            clip(dec(out) + "\n" + dec(r.stderr), 8000))
+        res = json.loads(out[i + len(HELPER_MARK):].decode("utf-8", "replace"))
+        content = [{"type": "text", "text": res.get("text", "")}]
+        for img in res.get("images") or []:
+            content.append({"type": "image", "mimeType": img.get("mime", "image/png"), "data": img["data"]})
+        return {"content": content, "isError": bool(res.get("is_error"))}
+    return handler
+
+
+def tool_librelane_run(args):
+    cfg = args.get("config") or "config.json"
+    parts = ['librelane --manual-pdk --pdk "$PDK" --pdk-root "$PDK_ROOT"']
+    if args.get("tag"):
+        if not NAME_RE.match(str(args["tag"])):
+            raise ToolError("tag: letters, digits, _ - . only")
+        parts.append(f"--run-tag {shlex.quote(str(args['tag']))}")
+    if args.get("overwrite"):
+        parts.append("--overwrite")
+    if args.get("last_run"):
+        parts.append("--last-run")
+    if args.get("flow"):
+        parts.append(f"--flow {shlex.quote(str(args['flow']))}")
+    if args.get("from_step"):
+        parts.append(f"--from {shlex.quote(str(args['from_step']))}")
+    if args.get("to_step"):
+        parts.append(f"--to {shlex.quote(str(args['to_step']))}")
+    for x in args.get("extra_args") or []:
+        parts.append(shlex.quote(str(x)))
+    parts.append(shlex.quote(cfg))
+    name = args.get("job_name") or f"librelane-{time.strftime('%Y%m%d-%H%M%S')}"
+    res = tool_start_job({"name": name, "command": " ".join(parts), "workdir": args.get("workdir") or WORKDIR,
+                          "pdk": args.get("pdk"), "std_cell_library": args.get("std_cell_library")})
+    res["content"][0]["text"] += ("\nWhen it reports DONE, call librelane_report with design_dir set to the "
+                                  "folder holding the config (it picks the newest run under runs/).")
+    return res
+
+
 PDK_PROPS = {
     "pdk": {"type": "string",
             "description": "PDK to select first, as sak-pdk does: sky130A, gf180mcuD, ihp-sg13g2, "
@@ -530,12 +631,167 @@ TOOLS = {
     }),
 }
 
+BG_PROPS = {
+    "background": {"type": "boolean", "description": "run as a detached job instead (returns a job name; poll job_status, whose log ends with the full text result)"},
+    "job_name": {"type": "string", "description": "job name when background=true"},
+    "timeout_s": {"type": "integer", "description": "time limit of the run in seconds"},
+}
+COMMON = {**WORKDIR_PROP, **PDK_PROPS}
+
+
+def S(desc, props, required=(), bg=True):
+    p = {**props, **COMMON, **(BG_PROPS if bg else {})}
+    return {"description": desc, "inputSchema": {"type": "object", "properties": p, "required": list(required)}}
+
+
+STR, INT, BOOL, NUM = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}, {"type": "number"}
+STRS = {"type": "array", "items": {"type": "string"}}
+NUMS = {"type": "array", "items": {"type": "number"}}
+
+
+def d(base, text):
+    return {**base, "description": text}
+
+
+NATIVE_TOOLS = {
+    "xschem_netlist": (native("xschem_netlist", 120), S(
+        "Netlist an xschem schematic in batch mode (no GUI). Finds the xschemrc next to the schematic "
+        "(or the PDK's). Returns the netlist path, subcircuits, element counts, xschem messages and the netlist "
+        "text. lvs=true writes the LVS-style netlist (top level as .subckt, for netgen).",
+        {"schematic": d(STR, ".sch file"), "format": d(STR, "spice (default), verilog, vhdl, spectre, tedax"),
+         "lvs": d(BOOL, "LVS netlist: sets lvs_netlist and top_subckt"),
+         "top_subckt": d(BOOL, "wrap the top level in .subckt (default = lvs)"),
+         "output": d(STR, "netlist file (default <sch dir>/netlist/<name>[_lvs].spice)"),
+         "rcfile": d(STR, "xschemrc to use"), "show_netlist": d(BOOL, "include the netlist text (default true)")},
+        ["schematic"], bg=False)),
+    "xschem_export": (native("xschem_export", 90), S(
+        "Render an xschem schematic to PNG, SVG or PDF on a private headless display and return the "
+        "picture (light colours unless dark=true). Use it to check or document a schematic.",
+        {"schematic": d(STR, ".sch file"), "format": d(STR, "png (default), svg, pdf"),
+         "output": d(STR, "file to write (default <sch dir>/export/<name>.<fmt>)"),
+         "width": d(INT, "PNG width in pixels (default 1800)"), "height": d(INT, "PNG height (default 1100)"),
+         "dark": d(BOOL, "keep xschem's dark colour scheme"), "rcfile": STR,
+         "show": d(BOOL, "return the image (default true)"), "max_width": d(INT, "returned image width")},
+        ["schematic"], bg=False)),
+    "ngspice_run": (native("ngspice_run", 600), S(
+        "Run an ngspice simulation and return a digest: errors, warning count, every .meas result (and "
+        ".meas that printed nothing), files written and the log tail. A netlist without its own .control "
+        "block is wrapped in one so all plots (op, dc, ac, tran, noise...) land in one raw file for "
+        "plot_waveforms. Give a netlist file, or netlist_text (+ netlist as the file name to save it as).",
+        {"netlist": d(STR, "netlist file (.spice/.cir)"), "netlist_text": d(STR, "netlist content to write and run"),
+         "raw": {"description": "raw file path, or false for none (default <netlist>.raw when no .control block)"},
+         "log": d(STR, "log file (default <netlist>.log)"), "tail_lines": d(INT, "log lines to return (default 40)"),
+         "keep_wrapper": d(BOOL, "keep the generated .<name>_mcp.spice")}, [])),
+    "plot_waveforms": (native("plot_waveforms", 180), S(
+        "Plot signals from an ngspice/Xyce raw file, a VCD, or a CSV / wrdata table into a PNG and return "
+        "it with min/max/first/last per signal. Signals accept names (out, v(out), i(vdd)), db(), mag(), "
+        "ph(), real(), imag(), deriv() and a-b / a+b. Call without signals (or list_only) to list vectors.",
+        {"file": d(STR, ".raw, .vcd, .csv or .txt"), "signals": d(STRS, "signals or expressions"),
+         "plot": d(STR, "raw plot to use: index or name part (ac, tran, noise...; default the last)"),
+         "list_only": BOOL, "subplots": d(BOOL, "one panel per signal"), "title": STR, "xlabel": STR, "ylabel": STR,
+         "xlog": d(BOOL, "log x axis (default: on for AC)"), "xlim": NUMS, "ylim": NUMS,
+         "xscale": d(NUM, "multiply x by this (e.g. 1e9 for ns)"), "output": d(STR, "PNG path"),
+         "width_in": NUM, "height_in": NUM, "dpi": INT, "max_width": INT}, ["file"], bg=False)),
+    "magic_drc": (native("magic_drc", 600), S(
+        "Run magic's full DRC on a .mag cell or a GDS (read first) with the PDK's tech file. Returns the "
+        "total, the count per rule and example error boxes in microns.",
+        {"layout": d(STR, ".mag or .gds"), "cell": d(STR, "cell to check (default: file name / largest top cell)"),
+         "style": d(STR, "DRC style (default drc(full))"), "max_rules": INT,
+         "max_boxes": d(INT, "example boxes per rule (default 5)"), "report": d(STR, "also write the text here")},
+        ["layout"])),
+    "magic_extract": (native("magic_extract", 900), S(
+        "Extract a SPICE netlist from layout with magic: mode lvs (devices, for netgen), pex (devices + "
+        "parasitic C incl. coupling) or rcx (flattened, devices + R + C). Returns the file and a summary of "
+        "subcircuits, ports and devices.",
+        {"layout": d(STR, ".mag or .gds"), "cell": STR, "mode": d(STR, "lvs (default), pex or rcx"),
+         "output": d(STR, "netlist file (default <layout dir>/<cell>_ext|_pex|_rcx.spice)"),
+         "cthresh": d(NUM, "pex: smallest cap kept, fF (default 0)"), "rthresh": d(NUM, "rcx: extresist tolerance (default 10)")},
+        ["layout"])),
+    "netgen_lvs": (native("netgen_lvs", 600), S(
+        "Compare a layout netlist with a schematic netlist using netgen and the PDK setup file. Returns "
+        "MATCH or MISMATCH, device/net counts on both sides and the mismatch context from the report.",
+        {"layout_netlist": d(STR, "extracted netlist (magic_extract mode lvs)"), "layout_cell": STR,
+         "schematic_netlist": d(STR, "schematic netlist (xschem_netlist lvs=true)"),
+         "schematic_cell": d(STR, "default = layout_cell"), "setup": d(STR, "netgen setup .tcl (default the PDK's)"),
+         "report": d(STR, "report file (default lvs_<cell>.rpt next to the layout netlist)"),
+         "json": d(BOOL, "also write <report>.json (default true)")},
+        ["layout_netlist", "schematic_netlist"])),
+    "parasitic_report": (native("parasitic_report", 180), S(
+        "Analyse an extracted netlist (magic_extract pex/rcx): total and coupling capacitance per net, "
+        "largest coupling pairs, wiring resistance, and a symmetry check of matched net pairs (e.g. "
+        "[[\"outp\",\"outn\"],[\"inp\",\"inn\"]]) showing which neighbours couple unequally. The objective "
+        "test of a symmetric analog layout; label internal nets in the layout so their names survive extraction.",
+        {"netlist": STR, "pairs": {"type": "array", "items": STRS, "description": "matched net pairs"},
+         "tolerance_pct": d(NUM, "allowed C mismatch per pair (default 5)"),
+         "ground_nets": d(STRS, "nets counted as ground (default 0 gnd vss vgnd vsubs ...)"),
+         "top": INT, "top_coupling": INT}, ["netlist"], bg=False)),
+    "klayout_drc": (native("klayout_drc", 1800), S(
+        "Run the PDK's KLayout DRC deck on a GDS (sky130A: sky130A_mr.drc; gf180mcu: gf180mcu.drc; IHP "
+        "sg13g2 / sg13cmos5l: run_drc.py) or a deck you name, then parse the .lyrdb: violations per rule "
+        "with descriptions and example locations. Blocks fail chip-level density rules: judge those at top level.",
+        {"layout": d(STR, ".gds/.oas (or .mag, converted with magic)"), "cell": d(STR, "top cell"),
+         "deck": d(STR, "custom .drc/.lydrc deck"), "options": {"type": "object", "description": "extra -rd name=value (or run_drc.py --name=value) options, e.g. {\"no_density\": true}"},
+         "minimum": d(BOOL, "IHP: --minimum_drc (foundry precheck set)"), "threads": INT,
+         "run_dir": d(STR, "output folder (default drc_klayout_<name> next to the layout)"),
+         "max_rules": INT, "max_boxes": INT}, ["layout"])),
+    "layout_render": (native("layout_render", 300), S(
+        "Render a layout (GDS/OAS, or .mag via magic) to PNG with the PDK's KLayout layer colours and "
+        "return it. Optionally only some layers (names like met1 or numbers like 68/20) and a zoom region in "
+        "microns. Use it to inspect placement, symmetry, routing and guard rings.",
+        {"layout": STR, "cell": STR, "layers": d(STRS, "show only these layers"), "hide_layers": STRS,
+         "region": d(NUMS, "[x1, y1, x2, y2] in um"), "width": d(INT, "pixels (default 1400)"), "height": INT,
+         "dark": d(BOOL, "black background"), "labels": d(BOOL, "draw text labels (default true)"),
+         "lyp": d(STR, "layer properties file"), "output": STR, "max_width": INT}, ["layout"], bg=False)),
+    "layout_info": (native("layout_info", 300), S(
+        "Describe a layout: database unit, top cells, cell size and area, child instances, shapes per layer "
+        "(with PDK layer names) and the pin/net labels with positions.",
+        {"layout": STR, "cell": STR, "max_labels": INT, "hier_labels": d(BOOL, "labels of all levels, not only the top cell"),
+         "lyp": STR}, ["layout"], bg=False)),
+    "verilog_lint": (native("verilog_lint", 300), S(
+        "Lint Verilog/SystemVerilog with Verilator (--lint-only -Wall). Returns errors and warnings by type.",
+        {"files": d(STRS, "files or glob patterns"), "top": STR, "include_dirs": STRS, "defines": STRS,
+         "waive": d(STRS, "warning types to disable, e.g. UNUSEDSIGNAL"), "extra_args": STRS}, ["files"])),
+    "verilog_sim": (native("verilog_sim", 600), S(
+        "Compile and run a Verilog testbench with Icarus Verilog (iverilog + vvp). Returns compile "
+        "errors, PASS/FAIL verdict from the printed lines, failure lines, VCD/FST files and the output tail. "
+        "gate_level=true adds the PDK standard-cell Verilog models for gate-level simulation.",
+        {"files": d(STRS, "RTL/netlist and testbench files or globs"), "top": d(STR, "top module (testbench)"),
+         "include_dirs": STRS, "defines": STRS, "plusargs": STRS, "std": d(STR, "2012 (default), 2005..."),
+         "gate_level": BOOL, "tail_lines": INT, "extra_args": STRS}, ["files"])),
+    "yosys_synth": (native("yosys_synth", 900), S(
+        "Synthesize RTL with Yosys to the PDK's standard cells (typical-corner liberty found "
+        "automatically) and return cell statistics, chip area, warnings and the netlist path. A quick area / "
+        "synthesizability check before LibreLane; generic=true for technology-independent gates.",
+        {"files": STRS, "top": STR, "liberty": d(STR, "liberty file to map to"), "generic": BOOL,
+         "flatten": d(BOOL, "default true"), "clock_period_ns": d(NUM, "abc delay target"),
+         "defines": STRS, "include_dirs": STRS, "sv": d(BOOL, "read all files as SystemVerilog"),
+         "output": d(STR, "netlist (default <top>_synth.v)")}, ["files", "top"])),
+    "librelane_run": (tool_librelane_run, S(
+        "Start a LibreLane RTL-to-GDS run as a background job (librelane --manual-pdk with the selected "
+        "PDK). Poll job_status, then call librelane_report.",
+        {"config": d(STR, "config.json / config.yaml (relative to workdir; default config.json)"),
+         "tag": d(STR, "run tag (runs/<tag>)"), "overwrite": BOOL, "last_run": d(BOOL, "reuse the last run"),
+         "flow": STR, "from_step": STR, "to_step": STR, "extra_args": STRS,
+         "job_name": STR}, [], bg=False)),
+    "librelane_report": (native("librelane_report", 120), S(
+        "Summarize a LibreLane run (the newest under <design_dir>/runs unless run_dir is given): size and "
+        "utilization, worst setup/hold slack per corner, slew/cap/fanout and antenna violations, IR drop, "
+        "power, routing/magic/KLayout DRC, LVS and XOR counts, flow.log errors, a verdict and the layout render.",
+        {"design_dir": STR, "run_dir": STR, "all_metrics": BOOL, "render": d(BOOL, "return final/render PNG (default true)"),
+         "max_warnings": INT, "max_width": INT}, [], bg=False)),
+}
+for _n, (_f, _spec) in NATIVE_TOOLS.items():
+    TOOLS[_n] = (_f, _spec)
+
 INSTRUCTIONS = (
     "Shell access to an IIC-OSIC-TOOLS container: open-source analog, digital and mixed-signal IC "
     "design (xschem, ngspice, Xyce, magic, KLayout, netgen, LibreLane/OpenROAD, Yosys, Verilator, "
     "Icarus, cocotb) with open PDKs (sky130A, gf180mcuD, ihp-sg13g2, ihp-sg13cmos5l, ics55, asap7). "
-    "Call environment first. Pass pdk= to select a PDK per call. Use start_job + job_status for "
-    "anything longer than ~2 minutes. Designs persist in /foss/designs (the host's designs folder).")
+    "Call environment first. Pass pdk= to select a PDK per call. Prefer the native tools (xschem_netlist, "
+    "ngspice_run, plot_waveforms, magic_drc, magic_extract, netgen_lvs, klayout_drc, layout_render, "
+    "verilog_sim, yosys_synth, librelane_run/report, ...) over hand-written scripts: they return parsed "
+    "results and pictures. Use run_command for anything else and start_job (or background=true) for "
+    "runs longer than ~2 minutes. Designs persist in /foss/designs (the host's designs folder).")
 
 
 # ---------------------------------------------------------------- JSON-RPC over stdio

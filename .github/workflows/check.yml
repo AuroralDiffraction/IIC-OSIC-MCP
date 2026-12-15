@@ -25,8 +25,14 @@ jobs:
           if ($e) { $e; exit 1 }
       - name: SKILL.md front matter
         run: |
+          pip install -q pyyaml
           python - <<'PY'
-          import re, pathlib
+          import re, pathlib, yaml
+          for p in sorted(pathlib.Path("skills").glob("*/SKILL.md")):
+              fm = re.match(r"^---\n(.*?)\n---\n", p.read_text(encoding="utf-8"), re.S).group(1)
+              d = yaml.safe_load(fm)   # strict YAML: an unquoted ': ' in a value fails here (and in pi)
+              assert d["name"] == p.parent.name and len(d["description"]) <= 1024, p
+          print("front matter parses as strict YAML")
           for d in ["iic-osic-tools", "iic-osic-analog-flow", "iic-osic-digital-flow"]:
               s = pathlib.Path(f"skills/{d}/SKILL.md").read_text()
               m = re.match(r"^---\nname: (\S+)\ndescription: (.+?)\n---\n", s, re.S)
@@ -38,7 +44,16 @@ jobs:
         run: |
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
             | python server/iic_osic_mcp.py > out.jsonl
-          for t in environment run_command start_job job_status stop_job write_file read_file view_image launch_gui screenshot; do grep -q "\"$t\"" out.jsonl || { echo "missing $t"; exit 1; }; done
+          for t in environment run_command start_job job_status stop_job write_file read_file view_image launch_gui screenshot \
+                   xschem_netlist xschem_export ngspice_run plot_waveforms magic_drc magic_extract netgen_lvs parasitic_report \
+                   klayout_drc layout_render layout_info verilog_lint verilog_sim yosys_synth librelane_run librelane_report; do
+            grep -q "\"$t\"" out.jsonl || { echo "missing $t"; exit 1; }; done
+      - name: Container helper (offline parts)
+        run: |
+          printf '* pex\nC0 outp 0 1.00f\nC1 outn 0 1.02f\nC2 outp clk 0.30f\nR0 outp.n1 outp.n2 12.5\n' > /tmp/p.spice
+          python server/eda_helper.py parasitic_report "$(printf '%s' '{"netlist":"/tmp/p.spice","pairs":[["outp","outn"]]}' | base64 -w0)" --text | tee /tmp/p.txt
+          grep -q "ASYMMETRIC" /tmp/p.txt
+          python server/eda_helper.py nosuchtool x 2>/dev/null; test $? -eq 2
       - name: Installer dry run
         run: |
           python install/setup.py --dry-run --no-container --client none

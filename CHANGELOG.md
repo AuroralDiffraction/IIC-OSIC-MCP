@@ -1,5 +1,30 @@
 # Changelog
 
+## 3.0.0 (2026-12-15): native EDA tools
+- MCP server 3.0.0 with 16 native tools, so agents call the EDA programs directly instead of writing
+  wrapper scripts: `xschem_netlist`, `xschem_export`, `ngspice_run`, `plot_waveforms`, `magic_drc`,
+  `magic_extract`, `netgen_lvs`, `parasitic_report`, `klayout_drc`, `layout_render`, `layout_info`,
+  `verilog_lint`, `verilog_sim`, `yosys_synth`, `librelane_run`, `librelane_report`. Each runs one
+  program in batch mode and returns a parsed digest (plus a PNG for exports, plots and renders);
+  long ones take `background=true` and run as jobs.
+- The work happens in `server/eda_helper.py`, which the server copies into the container on first
+  use (`/tmp/iic_mcp/eda_helper_<hash>.py`, content-addressed, so updates take effect at once). The
+  host side still only runs `docker ps / inspect / exec`. The installer, `package_skill.py` and the
+  Claude Code plugin ship both files.
+- Behaviour found while testing against IIC-OSIC-TOOLS 2026.11: `ngspice -b -r` refuses `.meas`, and
+  batch mode without `-r` aborts analyses that save nothing, so `ngspice_run` wraps netlists without
+  `.control` in one that runs, prints the measurements and writes every plot to one raw file; xschem
+  only exports pictures with an X display, so `xschem_export` starts a private Xvfb; magic reports
+  DRC boxes in internal units, converted with `cif scale out`; netgen's `-json` goes after the report
+  name; Yosys needs `read_liberty -lib` for `check` to see cell outputs.
+- KLayout DRC decks per PDK: sky130A `sky130A_mr.drc`, gf180mcu `gf180mcu.drc`, IHP sg13g2 /
+  sg13cmos5l `run_drc.py`; results parsed from the `.lyrdb`.
+- New skill references: `native-tools.md` (arguments, outputs, analog and digital chains) and
+  `analog-layout-guide.md` (matching levels, Pelgrom, common-centroid rules, dummies, WPE/LOD,
+  passives, symmetric routing, guard rings and latch-up, EM and IR drop, antenna, floorplan; plus a
+  verification checklist mapping each check to a native tool and red flags that survive DRC/LVS).
+- CI checks every native tool in the tool list and runs the helper's offline parts.
+
 ## 2.0.1 (2026-12-11)
 - `install.ps1`: the Python check failed on every Python under Windows PowerShell 5.1 (the default
   `powershell.exe`, used by `irm | iex`), because 5.1 mangles double quotes inside arguments to native
@@ -12,6 +37,14 @@
   (`install.ps1`), or `IIC_LANG=zh`; without them the system language decides. "是" counts as yes.
   `install.ps1` stays pure ASCII (Chinese stored as `\uXXXX`) so Windows PowerShell 5.1 reads it
   correctly. The official IIC-OSIC-TOOLS installer's own prompts stay English.
+- SKILL.md descriptions are quoted: two contained ": ", which strict YAML parsers (pi, the JS `yaml`
+  library) reject with "Nested mappings are not allowed in compact mappings". CI parses them as YAML now.
+- `setup.py` registers the MCP server with pi (`~/.pi/agent/mcp.json`), omp (`~/.omp/agent/mcp.json`)
+  and dsh (`dsh-mcp-client` entry in `~/.dsh/profiles/<profile>/cordis.patch.yml`, managed block, plus
+  `dsh plugin add`), next to Claude Desktop and Claude Code (`--client desktop,code,pi,omp,dsh|auto|all|none`,
+  `--dsh-profile`). Skills go to `~/.agents/skills` and/or tool folders (`--skills-to
+  agents,claude,pi,omp,dsh,codex`, `--skills-path DIR`); the interactive mode asks for both lists.
+  `--print-config` adds the pi, omp and dsh entries.
 
 ## 2.0.0 (2026-12-10): generic IIC-OSIC-TOOLS MCP
 - Repository reframed from one analog skill into a generic MCP connection to IIC-OSIC-TOOLS for

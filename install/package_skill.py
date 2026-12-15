@@ -31,7 +31,8 @@ def main():
                 shutil.rmtree(dst)
             shutil.copytree(s, dst, ignore=shutil.ignore_patterns(*setup.SKIP, "*.pyc"))
             if s.name == "iic-osic-tools":
-                shutil.copy2(setup.SERVER_SRC, dst / "scripts" / setup.SERVER_SRC.name)
+                for f in setup.SERVER_FILES:
+                    shutil.copy2(f, dst / "scripts" / f.name)
             print(f"  installed: {dst}")
 
 

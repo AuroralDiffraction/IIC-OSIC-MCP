@@ -33,6 +33,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SERVER_SRC = REPO / "server" / "iic_osic_mcp.py"
+HELPER_SRC = REPO / "server" / "eda_helper.py"  # container half of the native EDA tools
+SERVER_FILES = [SERVER_SRC, HELPER_SRC]
 SKILLS_DIR = REPO / "skills"
 SERVER_KEY = "iic-osic-tools"
 IMAGE = "hpretl/iic-osic-tools"
@@ -340,57 +342,214 @@ def server_env(a, docker, container):
     return env
 
 
+# ---------------------------------------------------------------- AI tools: where they keep MCP servers and skills
+
+HOME = Path.home()
+
+
+def pi_dir():
+    return Path(os.environ.get("PI_CODING_AGENT_DIR") or HOME / ".pi" / "agent")
+
+
+def omp_dir():
+    return HOME / ".omp" / "agent"
+
+
+def dsh_home():
+    return Path(os.environ.get("DSH_HOME") or HOME / ".dsh")
+
+
+MCP_CLIENTS = ["desktop", "code", "pi", "omp", "dsh"]
+CLIENT_NAMES = {"desktop": "Claude Desktop", "code": "Claude Code", "pi": "pi", "omp": "omp (oh-my-pi)",
+                "dsh": "dsh (DeepSeek Harness)", "codex": "OpenAI Codex", "agents": "~/.agents"}
+
+
+def skill_targets():
+    """key -> (folder, which agents read it)"""
+    return {
+        "agents": (HOME / ".agents" / "skills", L("shared Agent Skills folder, read by pi, omp, Codex and other agents",
+                                                 "共享的 Agent Skills 文件夹，pi、omp、Codex 等智能体都会读取")),
+        "claude": (HOME / ".claude" / "skills", "Claude Code"),
+        "pi": (pi_dir() / "skills", L("pi only", "仅 pi")),
+        "omp": (omp_dir() / "skills", L("omp only", "仅 omp")),
+        "dsh": (dsh_home() / "skills", "dsh (DeepSeek Harness)"),
+        "codex": (HOME / ".codex" / "skills", L("OpenAI Codex only", "仅 OpenAI Codex")),
+    }
+
+
+def detected(tool):
+    """Is this AI tool installed (its CLI on PATH or its home folder present)?"""
+    if tool == "desktop":
+        return desktop_config_path().parent.exists()
+    if tool in ("code", "claude"):
+        return bool(shutil.which("claude")) or (HOME / ".claude").exists()
+    if tool == "pi":
+        return bool(shutil.which("pi")) or (HOME / ".pi").exists()
+    if tool == "omp":
+        return bool(shutil.which("omp")) or (HOME / ".omp").exists()
+    if tool == "dsh":
+        return bool(shutil.which("dsh")) or dsh_home().exists()
+    if tool == "codex":
+        return bool(shutil.which("codex")) or (HOME / ".codex").exists()
+    return tool == "agents"
+
+
+def parse_list(value, allowed, auto):
+    """'auto', 'all', 'none' or a comma list -> list of keys (unknown keys are rejected)."""
+    v = (value or "auto").strip().lower()
+    if v == "none":
+        return []
+    if v == "auto":
+        return auto()
+    if v == "all":
+        return list(allowed)
+    keys = [k.strip() for k in v.split(",") if k.strip()]
+    bad = [k for k in keys if k not in allowed]
+    if bad:
+        sys.exit(L(f"unknown value(s) {bad}; choose from {list(allowed)}, auto, all, none",
+                   f"未知的取值 {bad}；可选：{list(allowed)}、auto、all、none"))
+    return keys
+
+
+def auto_clients():
+    return [c for c in MCP_CLIENTS if detected(c)] or ["desktop"]
+
+
+def auto_skill_targets():
+    # ~/.agents/skills covers pi, omp and Codex; Claude Code and dsh use their own folders.
+    # (pi and omp also read ~/.agents/skills, so installing to both would load every skill twice.)
+    keys = ["agents"]
+    if detected("claude"):
+        keys.append("claude")
+    if detected("dsh"):
+        keys.append("dsh")
+    return keys
+
+
+
+def merge_json_servers(ui, path, entry, label):
+    """Add or replace mcpServers[SERVER_KEY] in a JSON config, keeping everything else."""
+    cfg = {}
+    if path.exists():
+        txt = path.read_text(encoding="utf-8").strip()
+        try:
+            cfg = json.loads(txt) if txt else {}
+        except json.JSONDecodeError as e:
+            ui.warn(L(f"{path} is not valid JSON ({e}); fix it first. Entry to add:",
+                      f"{path} 不是有效的 JSON（{e}），请先修正。要添加的条目："))
+            ui.info(json.dumps({SERVER_KEY: entry}, indent=2))
+            return False
+    servers = cfg.setdefault("mcpServers", {})
+    others = sorted(k for k in servers if k != SERVER_KEY)
+    ui.info(L(f"{label}: {path}: " + ("replace" if SERVER_KEY in servers else "add")
+              + f" '{SERVER_KEY}', keep {others or 'no other servers'}",
+              f"{label}：{path}：" + ("替换" if SERVER_KEY in servers else "添加")
+              + f" '{SERVER_KEY}'，保留 {others or '（没有其他服务器）'}"))
+    servers[SERVER_KEY] = entry
+    if not ui.dry:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            shutil.copy2(path, path.with_name(path.name + ".bak"))
+        path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+    return True
+
+
+DSH_BEGIN = "# >>> iic-osic-mcp (written by IIC-OSIC-MCP install/setup.py; re-running setup replaces this block)"
+DSH_END = "# <<< iic-osic-mcp"
+
+
+def dsh_block(entry):
+    q = lambda s: json.dumps(s, ensure_ascii=False)   # a JSON string is a valid YAML double-quoted scalar
+    lines = [DSH_BEGIN, "- insert:", "    - id: mcp-" + SERVER_KEY,
+             "      name: '@deepseek-ai/dsh-mcp-client'", "      config:",
+             f"        serverName: {SERVER_KEY}", "        transport: stdio",
+             f"        command: {q(entry['command'])}",
+             "        args: [" + ", ".join(q(x) for x in entry["args"]) + "]"]
+    if entry.get("env"):
+        lines.append("        env:")
+        lines += [f"          {k}: {q(v)}" for k, v in entry["env"].items()]
+    return "\n".join(lines + [DSH_END]) + "\n"
+
+
+def dsh_profiles():
+    d = dsh_home() / "profiles"
+    return sorted(p.name for p in d.iterdir() if p.is_dir()) if d.is_dir() else []
+
+
+def register_dsh(ui, a, entry):
+    profiles = dsh_profiles()
+    default = a.dsh_profile or ("web" if "web" in profiles else (profiles[0] if profiles else "web"))
+    profile = ui.ask(L(f"dsh profile (found: {', '.join(profiles) or 'none'})",
+                       f"dsh 配置档（已有：{'、'.join(profiles) or '无'}）"), default)
+    path = dsh_home() / "profiles" / profile / "cordis.patch.yml"
+    old = path.read_text(encoding="utf-8") if path.exists() else ""
+    import re
+    body = re.sub(re.escape(DSH_BEGIN) + r".*?" + re.escape(DSH_END) + r"\n?", "", old, flags=re.S)
+    meaningful = [l for l in body.splitlines() if l.strip() and not l.strip().startswith("#")]
+    if [l.strip() for l in meaningful] == ["[]"]:          # an empty flow list: make it a block list
+        body = "\n".join(l for l in body.splitlines() if l.strip() != "[]") + "\n"
+    new = (body.rstrip("\n") + "\n\n" if body.strip() else "") + dsh_block(entry)
+    try:
+        import yaml                                       # validate when PyYAML is available
+        data = yaml.safe_load(new)
+        assert isinstance(data, list), "top level is not a list"
+    except ImportError:
+        pass
+    except Exception as e:
+        ui.warn(L(f"{path} would not be valid YAML after the change ({e}); add this block yourself:",
+                  f"修改后 {path} 将不是有效的 YAML（{e}）；请自己添加这一段："))
+        ui.info(dsh_block(entry))
+        return False
+    ui.info(L(f"dsh: {path}: {'replace' if DSH_BEGIN in old else 'add'} the '{SERVER_KEY}' dsh-mcp-client entry",
+              f"dsh：{path}：{'替换' if DSH_BEGIN in old else '添加'} '{SERVER_KEY}' 的 dsh-mcp-client 条目"))
+    if not ui.dry:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            shutil.copy2(path, path.with_name(path.name + ".bak"))
+        path.write_text(new, encoding="utf-8")
+    dsh = shutil.which("dsh")
+    plugin = ["dsh", "plugin", "--profile", profile, "add", "@deepseek-ai/dsh-mcp-client"]
+    if not dsh:
+        ui.info(L("dsh CLI not found; if the MCP client plugin is not installed yet, run:",
+                  "未找到 dsh 命令行；如果还没有安装 MCP 客户端插件，请运行："))
+        ui.info("  " + " ".join(plugin))
+    elif ui.yes(L("install dsh's MCP client plugin (@deepseek-ai/dsh-mcp-client) in this profile?",
+                  "在该配置档中安装 dsh 的 MCP 客户端插件（@deepseek-ai/dsh-mcp-client）？"), True):
+        r = act(ui, [dsh] + plugin[1:], capture=True)
+        if r.returncode != 0:
+            ui.warn(L("dsh plugin add failed (it may already be installed): ", "dsh plugin add 失败（可能已经安装）：")
+                    + (r.stderr or r.stdout or "").strip()[-400:])
+    return True
+
+
 def stage_mcp(ui, a, docker, container):
     ui.head(3, L("MCP server", "MCP 服务器"))
     home = Path(a.home).expanduser()
     target = home / "server" / SERVER_SRC.name
     py = real_python(a.python)
     if SERVER_SRC.resolve() != target.resolve():
-        ui.info(L(f"copy {SERVER_SRC} -> {target}", f"复制 {SERVER_SRC} -> {target}"))
-        if not ui.dry:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(SERVER_SRC, target)
+        for src in SERVER_FILES:
+            ui.info(L(f"copy {src} -> {target.parent / src.name}", f"复制 {src} -> {target.parent / src.name}"))
+            if not ui.dry:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, target.parent / src.name)
     env = server_env(a, docker, container)
     entry = {"command": py, "args": [str(target).replace("\\", "/")]}
     if env:
         entry["env"] = env
-    clients = a.client
-    if clients == "auto":
-        found = []
-        if desktop_config_path().parent.exists():
-            found.append("desktop")
-        if shutil.which("claude"):
-            found.append("code")
-        clients = ",".join(found) or "desktop"
-        ui.info(L(f"Claude clients found: {clients}", f"找到的 Claude 客户端：{clients}"))
+    clients = parse_list(a.client, MCP_CLIENTS, auto_clients)
+    if a.interactive:
+        found = [c for c in MCP_CLIENTS if detected(c)]
+        ui.info(L("AI tools that can be registered: ", "可以注册的 AI 工具：")
+                + ", ".join(f"{c} ({CLIENT_NAMES[c]}{L(', found', '，已找到') if c in found else ''})" for c in MCP_CLIENTS))
+        ans = ui.ask(L("register with (comma-separated, 'all' or 'none')", "注册到（逗号分隔，或 all / none）"), ",".join(clients))
+        clients = parse_list(ans, MCP_CLIENTS, auto_clients)
+    else:
+        ui.info(L("registering with: ", "注册到：") + (", ".join(CLIENT_NAMES[c] for c in clients) or L("none", "无")))
     done = []
-    if any(c in clients for c in ("desktop", "all")) and ui.yes(L("register with Claude Desktop?", "注册到 Claude Desktop？"), True):
-        cfg_path = desktop_config_path()
-        cfg = {}
-        if cfg_path.exists():
-            txt = cfg_path.read_text(encoding="utf-8").strip()
-            try:
-                cfg = json.loads(txt) if txt else {}
-            except json.JSONDecodeError as e:
-                ui.warn(L(f"{cfg_path} is not valid JSON ({e}); fix it first. Entry to add:", f"{cfg_path} 不是有效的 JSON（{e}），请先修正。要添加的条目："))
-                ui.info(json.dumps({SERVER_KEY: entry}, indent=2))
-                cfg = None
-        if cfg is not None:
-            servers = cfg.setdefault("mcpServers", {})
-            others = sorted(k for k in servers if k != SERVER_KEY)
-            ui.info(L(f"config {cfg_path}: " + ("replace" if SERVER_KEY in servers else "add")
-                      + f" '{SERVER_KEY}', keep {others or 'no other servers'}",
-                      f"配置 {cfg_path}：" + ("替换" if SERVER_KEY in servers else "添加")
-                      + f" '{SERVER_KEY}'，保留 {others or '（没有其他服务器）'}"))
-            ui.info(L("entry ", "条目 ") + json.dumps(entry))
-            servers[SERVER_KEY] = entry
-            if not ui.dry:
-                cfg_path.parent.mkdir(parents=True, exist_ok=True)
-                if cfg_path.exists():
-                    shutil.copy2(cfg_path, cfg_path.with_suffix(".json.bak"))
-                cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
-            done.append("Claude Desktop")
-    if any(c in clients for c in ("code", "all")):
+    if "desktop" in clients and merge_json_servers(ui, desktop_config_path(), entry, "Claude Desktop"):
+        done.append("Claude Desktop")
+    if "code" in clients:
         claude = shutil.which("claude")
         envs = []
         for k, v in env.items():
@@ -402,7 +561,7 @@ def stage_mcp(ui, a, docker, container):
         if not claude:
             ui.info(L("Claude Code CLI not found; to register later run:", "未找到 Claude Code 命令行；以后要注册，请运行："))
             ui.info("  " + " ".join(cmd))
-        elif ui.yes(L("register with Claude Code (user scope)?", "注册到 Claude Code（用户范围）？"), True):
+        else:
             if not ui.dry:
                 run([claude, "mcp", "remove", "--scope", "user", SERVER_KEY])
             r = act(ui, [claude] + cmd[1:], capture=True)
@@ -410,8 +569,15 @@ def stage_mcp(ui, a, docker, container):
                 done.append("Claude Code")
             else:
                 ui.warn(L("claude mcp add failed: ", "claude mcp add 失败：") + (r.stderr or r.stdout or "").strip())
+    if "pi" in clients and merge_json_servers(ui, pi_dir() / "mcp.json", entry, "pi"):
+        done.append("pi")
+    if "omp" in clients and merge_json_servers(ui, omp_dir() / "mcp.json", entry, "omp"):
+        done.append("omp")
+    if "dsh" in clients and register_dsh(ui, a, entry):
+        done.append("dsh")
     if done:
-        ui.info(L("registered with: " + ", ".join(done) + ". Fully quit and reopen the app to load it.", "已注册到：" + "、".join(done) + "。请完全退出并重新打开应用以加载它。"))
+        ui.info(L("registered with: " + ", ".join(done) + ". Restart those apps (fully quit, then reopen) to load it.",
+                  "已注册到：" + "、".join(done) + "。请重启这些应用（完全退出后重新打开）以加载它。"))
     return target
 
 
@@ -425,9 +591,38 @@ def package_skill(skill_dir, out, server):
                 z.write(p, Path(skill_dir.name) / p.relative_to(skill_dir))
                 n += 1
         if skill_dir.name == "iic-osic-tools" and server.exists():  # ship the server with the core skill
-            z.write(server, Path(skill_dir.name) / "scripts" / server.name)
-            n += 1
+            for f in (server, server.parent / "eda_helper.py"):
+                if f.exists():
+                    z.write(f, Path(skill_dir.name) / "scripts" / f.name)
+                    n += 1
     return n
+
+
+def choose_skill_folders(ui, a):
+    """-> list of (label, folder). Keys from skill_targets(), plus any custom paths."""
+    targets = skill_targets()
+    keys = parse_list(a.skills_to, list(targets), auto_skill_targets)
+    extra = list(a.skills_path or [])
+    if a.interactive:
+        for k, (folder, who) in targets.items():
+            mark = "*" if k in keys else " "
+            found = L(", found", "，已找到") if detected(k) else ""
+            ui.info(f"[{mark}] {k:7s} {folder}  ({who}{found})")
+        ans = ui.ask(L("install the skills to (comma-separated keys and/or folder paths, 'none' to skip)",
+                       "把技能安装到（逗号分隔的名称和 / 或文件夹路径，none 表示跳过）"), ",".join(keys + extra))
+        if ans.strip().lower() == "none":
+            return []
+        parts = [p.strip() for p in ans.split(",") if p.strip()]
+        keys = [p for p in parts if p.lower() in targets]
+        extra = [p for p in parts if p.lower() not in targets]
+        bad = [p for p in extra if "/" not in p and "\\" not in p and not p.startswith("~")]
+        if bad:
+            ui.warn(L(f"ignored (not a key or a path): {bad}", f"已忽略（既不是名称也不是路径）：{bad}"))
+            extra = [p for p in extra if p not in bad]
+    if "agents" in keys and ("pi" in keys or "omp" in keys):
+        ui.warn(L("pi and omp also read ~/.agents/skills: with both folders they would load every skill twice.",
+                  "pi 和 omp 也会读取 ~/.agents/skills：两个文件夹都装的话，每个技能会加载两次。"))
+    return [(k, targets[k][0]) for k in keys] + [(p, Path(p).expanduser()) for p in extra]
 
 
 def stage_skills(ui, a):
@@ -443,18 +638,19 @@ def stage_skills(ui, a):
         else:
             n = package_skill(s, out, SERVER_SRC)
             ui.info(L(f"packaged {out} ({n} files)", f"已打包 {out}（{n} 个文件）"))
-    ui.info(L("claude.ai / Claude Desktop: upload these .skill files under Settings > Capabilities > Skills", "claude.ai / Claude Desktop：在 Settings > Capabilities > Skills 中上传这些 .skill 文件"))
-    want_code = a.client in ("code", "all") or (a.client == "auto" and (shutil.which("claude") or (Path.home() / ".claude").exists()))
-    if want_code and ui.yes(L("install the skills for Claude Code (~/.claude/skills)?", "为 Claude Code 安装技能（~/.claude/skills）？"), True):
+    ui.info(L("claude.ai / Claude Desktop: upload these .skill files under Settings > Capabilities > Skills",
+              "claude.ai / Claude Desktop：在 Settings > Capabilities > Skills 中上传这些 .skill 文件"))
+    for label, root in choose_skill_folders(ui, a):
         for s in skills:
-            dst = Path.home() / ".claude" / "skills" / s.name
+            dst = root / s.name
             ui.info((L("(dry run) ", "（演练）") if ui.dry else "") + L(f"install {dst}", f"安装 {dst}"))
             if not ui.dry:
                 if dst.exists():
                     shutil.rmtree(dst)
                 shutil.copytree(s, dst, ignore=shutil.ignore_patterns(*SKIP, "*.pyc"))
                 if s.name == "iic-osic-tools":
-                    shutil.copy2(SERVER_SRC, dst / "scripts" / SERVER_SRC.name)
+                    for f in SERVER_FILES:
+                        shutil.copy2(f, dst / "scripts" / f.name)
 
 
 # ---------------------------------------------------------------- 5. kits, 6. check
@@ -527,6 +723,13 @@ def print_configs(a):
         for k, v in env.items():
             print(f"{k} = {json.dumps(v)}")
     envs = " ".join(f"--env {k}={v}" for k, v in env.items())
+    print(L("\n# pi: ~/.pi/agent/mcp.json   omp (oh-my-pi): ~/.omp/agent/mcp.json   (same mcpServers JSON as above)",
+            "\n# pi：~/.pi/agent/mcp.json   omp（oh-my-pi）：~/.omp/agent/mcp.json   （与上面相同的 mcpServers JSON）"))
+    print(L("\n# dsh (DeepSeek Harness): add to ~/.dsh/profiles/<profile>/cordis.patch.yml, then run\n"
+            "#   dsh plugin --profile <profile> add @deepseek-ai/dsh-mcp-client",
+            "\n# dsh（DeepSeek Harness）：加入 ~/.dsh/profiles/<profile>/cordis.patch.yml，然后运行\n"
+            "#   dsh plugin --profile <profile> add @deepseek-ai/dsh-mcp-client"))
+    print(dsh_block(entry), end="")
     print(L("\n# Command-line registration:", "\n# 命令行注册："))
     print(f"codex mcp add {SERVER_KEY} {envs} -- {py} {srv}".replace("  ", " "))
     print(f"claude mcp add --scope user {' '.join(f'-e {k}={v}' for k, v in env.items())} --transport stdio {SERVER_KEY} -- {py} {srv}".replace("  ", " "))
@@ -542,8 +745,16 @@ def main():
     ap.add_argument("--no-mcp", action="store_true", help="skip the MCP registration")
     ap.add_argument("--no-skills", action="store_true", help="skip packaging/installing the skills")
     ap.add_argument("--deploy-kits", action="store_true", help="copy the analog and digital example kits into the container")
-    ap.add_argument("--client", default="auto", choices=["auto", "desktop", "code", "all", "none"],
-                    help="Claude client(s) the installer registers itself (default: those found); other AI tools: --print-config")
+    ap.add_argument("--client", default="auto",
+                    help="AI tools to register the MCP server with: comma list of desktop (Claude Desktop), "
+                         "code (Claude Code), pi, omp, dsh; or auto (those found, default), all, none. "
+                         "Other tools: --print-config")
+    ap.add_argument("--skills-to", default="auto",
+                    help="skill folders: comma list of agents (~/.agents/skills, read by pi, omp, Codex...), "
+                         "claude, pi, omp, dsh, codex; or auto (default: agents + claude/dsh if found), all, none")
+    ap.add_argument("--skills-path", action="append", default=[], metavar="DIR",
+                    help="also install the skills into this folder (repeatable)")
+    ap.add_argument("--dsh-profile", default="", help="dsh profile to register with (default: web, else the first one)")
     ap.add_argument("--engine", default="docker", choices=["docker", "podman"])
     ap.add_argument("--tag", default="latest", help="image tag (default latest)")
     ap.add_argument("--designs", default=default_designs(), help="host designs folder")
@@ -585,7 +796,7 @@ def main():
         running = [c for c in list_containers(docker) if c["state"] == "running"]
         container = running[0]["name"] if running else None
     server = SERVER_SRC
-    if not a.no_mcp and a.client != "none" and ui.yes(L("register the MCP server with Claude Desktop / Claude Code?", "把 MCP 服务器注册到 Claude Desktop / Claude Code？"), True):
+    if not a.no_mcp and a.client.strip().lower() != "none" and ui.yes(L("register the MCP server with your AI tools?", "把 MCP 服务器注册到你的 AI 工具？"), True):
         server = stage_mcp(ui, a, docker, container)
     if not a.no_skills and ui.yes(L("package and install the skills?", "打包并安装技能？"), True):
         stage_skills(ui, a)
