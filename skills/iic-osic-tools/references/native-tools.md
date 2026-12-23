@@ -1,4 +1,4 @@
-# Native EDA tools (MCP server 3.1)
+# Native EDA tools (MCP server 3.2)
 
 Each native tool drives one program in batch mode inside the container and returns a parsed digest
 (and a picture where one helps), so you don't write wrapper scripts or grep logs. They run through
@@ -11,7 +11,7 @@ If a tool is missing from the tool list, the user runs an older server: use `run
 commands in `analog-flow.md` / `digital-flow.md`, and suggest re-running the installer.
 
 Contents: [Find your way](#find-your-way) · [Reading a verdict](#reading-a-verdict) · [Analog](#analog) ·
-[Layout](#layout) · [Digital](#digital) · [RF and electromagnetics](#rf-and-electromagnetics) ·
+[Many simulations](#many-simulations) · [Layout](#layout) · [Digital](#digital) · [RF and electromagnetics](#rf-and-electromagnetics) ·
 [Everything else](#everything-else)
 
 ## Find your way
@@ -80,8 +80,26 @@ Notes
   triode at once, which in a gain plot only looks like "low gain".
 - `gmid_lookup` returns *simulated* sizes at the given VDS. fT excludes wiring; for the 3.3 V IHP
   devices it read about 14 % high near 0.55 µm. Confirm the final circuit in ngspice.
-- ngspice starts 8 threads per process in this image. When you run several at once, set
-  `num_threads=1` for each (see `troubleshooting.md`), or they slow each other down.
+- ngspice starts 8 threads per process in this image, so runs you start in parallel yourself slow each other down.
+  `sim_submit` gives every run one thread.
+- ngspice evaluates `.meas` only for the last analysis of a deck, and the others vanish without a message.
+  `ngspice_run` and `sim_submit` evaluate each `.meas` on its own analysis instead.
+
+## Many simulations
+
+A manager in the container runs them in the background, within the CPU and memory limits, for all agents together. How to
+use it, choose ranges and methods, and judge a result: skill `iic-osic-sim-daemon`.
+
+| tool | does |
+|---|---|
+| `sim_submit` | starts one or many runs (parameter sets × corners) and returns at once |
+| `sim_wait` | blocks until runs or studies finish and returns their results |
+| `sim_status` | slots, queue, own runs and studies (`all_agents=true`: everybody's) |
+| `sim_results` | a table of finished runs, all of them in a CSV |
+| `sim_stop` | stops own runs or studies, finished results stay |
+| `study_start` | searches parameters (and topologies) for values that meet specs in all corners, then improves an objective |
+| `study_status` | best point against the specs, edges, sensitivities, history |
+| `study_update` | changes ranges, specs, method or budget, adds points, pauses, resumes, stops, adopts |
 
 ## Layout
 

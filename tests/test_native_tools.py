@@ -24,17 +24,20 @@ SERVER = Path(__file__).resolve().parent.parent / "server" / "iic_osic_mcp.py"
 
 
 class Mcp:
-    def __init__(self):
-        env = {**os.environ, "IIC_WORKDIR": W}
+    def __init__(self, client="test", **env):
+        env = {**os.environ, "IIC_WORKDIR": W, **env}
         self.p = subprocess.Popen([sys.executable, str(SERVER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, env=env)
-        self.n, self.lock, self.waiting = 0, threading.Lock(), {}
+        self.n, self.lock, self.waiting, self.beats = 0, threading.Lock(), {}, []
         threading.Thread(target=self.reader, daemon=True).start()
-        self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+        self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": client}})
 
     def reader(self):
         for line in self.p.stdout:
             msg = json.loads(line)
+            if "id" not in msg:
+                self.beats.append(msg["params"])
+                continue
             ev, box = self.waiting.pop(msg["id"])
             box.append(msg)
             ev.set()
@@ -53,7 +56,7 @@ class Mcp:
             raise RuntimeError(box[0]["error"])
         return box[0]["result"]
 
-    def call(self, name, **args):
+    def call(self, name, /, **args):
         r = self.rpc("tools/call", {"name": name, "arguments": args})
         text = "\n".join(c["text"] for c in r["content"] if c["type"] == "text")
         return text, bool(r["isError"]), sum(c["type"] == "image" for c in r["content"])

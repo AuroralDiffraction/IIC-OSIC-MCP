@@ -2,6 +2,7 @@
 """Package the skills for upload or manual install (the same step install/setup.py runs).
 
   dist/iic-osic-tools.skill        generic skill (MCP usage, PDKs, analog/digital flows) + the MCP server
+  dist/iic-osic-sim-daemon.skill   background simulations and automatic sizing
   dist/iic-osic-analog-flow.skill  example analog flow (telescopic FD OTA, folded-cascode op amp, kits)
 
 claude.ai / Claude Desktop: Settings -> Capabilities -> Skills -> upload (a .skill file is a zip).

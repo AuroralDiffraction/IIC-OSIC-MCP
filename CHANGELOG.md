@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.2.0 (2026-12-23): background simulations and automatic sizing
+- A simulation manager in the container: `sim_submit` queues any number of runs (parameter sets, corners) and returns at
+  once, `sim_wait` returns when they finish, `sim_status`, `sim_results`, `sim_stop`. Runs go in parallel up to the CPU and
+  memory limit, one thread each, in turns between agents. Every run is its own process: results survive a crash of the
+  manager, and interrupted runs are repeated after a restart of the container.
+- The first call starts the manager. If it cannot start, runs are launched directly within the same limits.
+- `study_start`, `study_status`, `study_update`: search for sizes that meet the specs in the worst corner, then improve an
+  objective. Methods: random exploration, Bayesian (one model per metric), CMA-ES, local tuning with sensitivities, and `auto`,
+  which chains them and compares topologies.
+- `ngspice_run` now evaluates the `.meas` lines of every analysis. ngspice itself drops all but those of the last one,
+  without a message.
+- New skill `iic-osic-sim-daemon`. New environment variables: `IIC_SIM_SLOTS`, `IIC_SIM_DIR`, `IIC_WAIT_S`, `IIC_AGENT`.
+
 ## 3.1.0 (2026-12-23): 29 more native tools and a catalog of the image
 - Orientation: `tool_guide` searches a catalog of the programs installed in IIC-OSIC-TOOLS 2026.11, with command lines
   that were run in the container and the pitfalls found; `pdk_info` reads model includes, devices, cells, layers and
