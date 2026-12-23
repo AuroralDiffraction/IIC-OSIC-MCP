@@ -91,6 +91,11 @@ def t_basic(c):
     has(good(m.call("read_file", path="/etc/hostname")), r"\[simulation manager\] 1 simulation finished \(\d ok\): quick\.1")
     ok("simulation manager" not in good(m.call("read_file", path="/etc/hostname")), "told twice")
     has(good(m.call("sim_results", ids=["rc"], sort="-f3", limit=1)), r"4 results", r"rc\.1")
+    good(m.call("sim_submit", command="for i in $(seq 16); do echo k$i = $i; done", name="wide"))
+    has(good(m.call("sim_wait", ids=["wide"])), r"not in this table: k15, k16;")
+    has(good(m.call("sim_results", ids=["wide"])), r"not in this table: k15, k16;")
+    t = good(m.call("sim_results", ids=["wide"], metrics=["k16"]))
+    ok("not in this table" not in t and "k16" in t, t)
 
 
 def t_wait(c):
@@ -272,6 +277,10 @@ def t_study_corners(c):
     ok(not re.search(r"200 of 200", t), "a study without its metric must not use up its budget")
     has(good(m.call("sim_wait", ids=["never"])), "SPECS NOT MET", "MISSED")
     has(good(m.call("study_status", name="never")), r"AT THE EDGE OF THE RANGE: x \(max\)")
+    # the answer to a change of specs already judges the known points by the new ones
+    has(good(m.call("study_update", name="never", specs={"f": {"min": 0}}, budget=20)), "ALL SPECS MET")
+    good(m.call("sim_wait", ids=["never"]))
+    has(good(m.call("study_update", name="never", specs={"f": {"min": 2}}, budget=30)), "SPECS NOT MET", "MISSED")
     good(m.call("sim_wait", ids=["fails"]))
     has(good(m.call("study_status", name="fails")), "6 failed", "6x exit code 1: boom")
     good(m.call("study_start", name="dead", command="exit 1", params={"x": [0, 1]}, objective={"minimize": "f"}, budget=300))

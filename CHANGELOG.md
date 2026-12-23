@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- `study_update` answers with the known points judged by the new specs. It used to print the old verdict above the new table,
+  and `sim_wait` with `until="specs_met"` could return on it.
+- Result tables with more than 14 metrics name the ones they leave out.
+
 ## 3.2.0 (2026-12-23): background simulations and automatic sizing
 - A simulation manager in the container: `sim_submit` queues any number of runs (parameter sets, corners) and returns at
   once, `sim_wait` returns when they finish, `sim_status`, `sim_results`, `sim_stop`. Runs go in parallel up to the CPU and

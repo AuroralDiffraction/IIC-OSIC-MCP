@@ -1026,7 +1026,7 @@ class Manager:
             new = q.get("change") or {}
             cfg = {**s.cfg, **new}
             if new:
-                make_search(cfg)
+                spaces, score, _ = make_search(cfg)
             for x in q.get("add_points") or []:
                 sps = make_search(cfg)[0]
                 t = x.get("topology") or list(sps)[0]
@@ -1056,6 +1056,13 @@ class Manager:
                     cfg["budget"] = need if cfg.get("extra") and not new else need + max(20, s.cfg["budget"] // 2)
             s.cfg = cfg
             self.save(s)
+            if new:
+                # judge the known points by the new specs now: the study thread gets there later, and until then this answer
+                # and sim_wait until=specs_met would go by the old ones. The thread keeps its ranges until it changes over
+                with s.lock:
+                    ranges = getattr(s, "spaces", None)
+                    self.rescore(s, spaces, score)
+                    s.spaces = ranges or spaces
             if new or act == "resume" or was not in ("running", "paused"):
                 s.gen, s.idle = time.time_ns(), 0
             s.wake.set()
@@ -1357,13 +1364,16 @@ def grid(rows, head):
     return table(rows, head)
 
 
+def hidden(names):
+    return f"not in this table: {', '.join(names)}; sim_results shows them with metrics=[...], its CSV has all"
+
+
 def run_table(runs, limit=60):
     runs = sorted(runs, key=lambda r: (r["batch"], int(r["id"].rsplit(".", 1)[1])))
     pk = list(dict.fromkeys(k for r in runs for k in r["params"]))
     pk = [k for k in pk if len({str(r["params"].get(k)) for r in runs}) > 1 or len(runs) == 1]
     mk = list(dict.fromkeys(k for r in runs if r["res"] for k in r["res"]["metrics"]))
-    more = len(mk) > 14
-    mk = mk[:14]
+    mk, more = mk[:14], mk[14:]
     corner = len({r["corner"] for r in runs}) > 1
     rows = [[r["id"], r["state"]] + ([r["corner"]] if corner else []) + [fmt(r["params"].get(k)) for k in pk] +
             [fmt((r["res"] or {}).get("metrics", {}).get(k)) for k in mk] +
@@ -1372,7 +1382,7 @@ def run_table(runs, limit=60):
     if len(runs) > limit:
         out += f"\n... {len(runs) - limit} more: sim_results writes a CSV"
     if more:
-        out += "\n(more metrics in the CSV of sim_results)"
+        out += f"\n({hidden(more)})"
     why = {}
     for r in runs:
         if r["res"] and r["res"].get("reason"):
@@ -1674,9 +1684,11 @@ def t_sim_results(a):
         show = sorted(show, key=lambda r: (lambda v: (v is None, -v if neg and v is not None else v or 0))(
             r["m"].get(k, r["p"].get(k))))
     lim = int(a.get("limit") or 30)
-    mk = want or mk[:14]
-    tab = grid([[r["run"], r["state"], r["corner"]] + [fmt(r["p"].get(k)) for k in pk] + [fmt(r["m"].get(k)) for k in mk]
-                for r in show[:lim]], ["run", "state", "corner"] + pk + mk)
+    cols = want or mk[:14]
+    tab = grid([[r["run"], r["state"], r["corner"]] + [fmt(r["p"].get(k)) for k in pk] + [fmt(r["m"].get(k)) for k in cols]
+                for r in show[:lim]], ["run", "state", "corner"] + pk + cols)
+    if not want and mk[14:]:
+        note.append(hidden(mk[14:]))
     if len(show) > lim:
         note.append(f"{lim} of {len(show)} rows shown")
     return {"text": f"{len(rows)} results, all of them with every metric: {out}\n" + tab + "".join(f"\n({n})" for n in note)}
