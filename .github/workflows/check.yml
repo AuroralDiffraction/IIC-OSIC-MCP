@@ -12,7 +12,7 @@ jobs:
         run: python -m compileall -q server skills install tests
       - name: Validate JSON
         run: |
-          for f in .claude-plugin/*.json .mcp.json server/*.json $(find skills -name '*.json' ! -name '*.template.json'); do python -m json.tool "$f" > /dev/null || exit 1; done
+          for f in .claude-plugin/*.json server/*.json $(find skills -name '*.json' ! -name '*.template.json'); do python -m json.tool "$f" > /dev/null || exit 1; done
       - name: Shell syntax
         run: |
           for f in install/install.sh $(find skills -name '*.sh'); do bash -n "$f" || exit 1; done

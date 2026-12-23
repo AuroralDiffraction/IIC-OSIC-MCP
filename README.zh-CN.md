@@ -320,7 +320,7 @@ skills/iic-osic-analog-flow/   模拟流程示例（工具包、报告模板、�
 skills/iic-osic-digital-flow/  数字流程示例（工具包、报告模板、UART 参考设计）
 docs/examples/                 uart/、telescopic-ota/、folded-cascode-opamp/：详细说明和报告
 docs/assets/                   README 横幅（make_banner.py 用 UART 版图渲染生成）
-.claude-plugin/, .mcp.json     Claude Code 插件和插件市场清单
+.claude-plugin/                Claude Code 插件和插件市场清单
 ```
 
 ## 许可

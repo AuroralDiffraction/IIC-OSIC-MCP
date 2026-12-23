@@ -11,6 +11,8 @@
   which chains them and compares topologies.
 - `ngspice_run` now evaluates the `.meas` lines of every analysis. ngspice itself drops all but those of the last one,
   without a message.
+- The plugin declares its MCP server in `plugin.json` instead of `.mcp.json`. Opening this repository in Claude Code
+  no longer replaces an installed `iic-osic-tools` server with an entry that only works inside a plugin.
 - New skill `iic-osic-sim-daemon`. New environment variables: `IIC_SIM_SLOTS`, `IIC_SIM_DIR`, `IIC_WAIT_S`, `IIC_AGENT`.
 
 ## 3.1.0 (2026-12-23): 29 more native tools and a catalog of the image

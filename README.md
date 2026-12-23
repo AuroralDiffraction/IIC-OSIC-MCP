@@ -330,7 +330,7 @@ skills/iic-osic-analog-flow/   example analog flow (kits, report templates, refe
 skills/iic-osic-digital-flow/  example digital flow (kit, report template, UART reference design)
 docs/examples/                 uart/, telescopic-ota/, folded-cascode-opamp/: walkthroughs and reports
 docs/assets/                   README banner (make_banner.py renders it from the UART layout)
-.claude-plugin/, .mcp.json     Claude Code plugin + marketplace manifests
+.claude-plugin/                Claude Code plugin + marketplace manifests
 ```
 
 ## Licensing

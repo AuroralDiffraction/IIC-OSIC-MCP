@@ -10,6 +10,12 @@
   "homepage": "https://github.com/AuroralDiffraction/IIC-OSIC-MCP",
   "repository": "https://github.com/AuroralDiffraction/IIC-OSIC-MCP",
   "license": "MIT",
+  "mcpServers": {
+    "iic-osic-tools": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/iic_osic_mcp.py"]
+    }
+  },
   "keywords": ["mcp", "ic-design", "eda", "iic-osic-tools", "open-pdk", "sky130", "gf180mcu", "ihp-sg13g2",
                "analog", "digital", "librelane", "openroad", "ngspice", "xschem", "magic", "klayout", "netgen"]
 }
