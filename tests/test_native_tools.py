@@ -79,12 +79,13 @@ def run_case(m, c):
 
 def gui_case(m):
     """launch_gui must open its window on the X display that screenshot captures, not on the host's Wayland desktop."""
+    # KLayout does not exit on SIGTERM, hence KILL
     t0, name = time.time(), f"gui_{os.getpid()}.gds"
     m.call("run_command", command=f"cp nand.gds {name}", workdir=W)
-    text, err, _ = m.call("launch_gui", command=f"exec timeout 60 klayout -e {name}", workdir=W, pdk="ihp-sg13g2")
+    text, err, _ = m.call("launch_gui", command=f"exec timeout -s KILL 60 klayout -e {name}", workdir=W, pdk="ihp-sg13g2")
     if not err:
         text, _, _ = m.call("run_command", command=f"for i in $(seq 40); do xwininfo -root -tree | grep -F {name} && break; "
-                            f"sleep 0.5; done; pkill -f '[k]layout -e {name}'", workdir=W)
+                            f"sleep 0.5; done; pkill -9 -f '[k]layout -e {name}'", workdir=W)
     ok = not err and f"{name} [" in text
     return ok, text if ok else "no KLayout window on the X display\n" + text, time.time() - t0
 

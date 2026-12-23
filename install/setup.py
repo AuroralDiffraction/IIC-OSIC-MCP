@@ -130,7 +130,8 @@ class UI:
 
 def run(cmd, check=False, capture=True, timeout=None, input_text=None, env=None):
     try:
-        return subprocess.run(cmd, check=check, capture_output=capture, text=True, timeout=timeout,
+        return subprocess.run(cmd, check=check, capture_output=capture, timeout=timeout,
+                              encoding="utf-8", errors="replace",   # not the Windows code page: docker and claude print UTF-8
                               input=input_text, env=env)
     except FileNotFoundError:
         return subprocess.CompletedProcess(cmd, 127, "", f"not found: {cmd[0]}")
@@ -242,7 +243,10 @@ def stage_container(ui, a, docker):
     if existing:
         for c in existing:
             ui.info(L(f"found container {c['name']} ({c['image']}, {c['state']})", f"找到容器 {c['name']}（{c['image']}，{c['state']}）"))
-        target = next((c for c in existing if c["name"] == a.container_name), None) or existing[0]
+        # the named one if --container-name is given, else a running one: with two running the server cannot choose
+        existing.sort(key=lambda c: (a.container_name_given and c["name"] != a.container_name, c["state"] != "running",
+                                     c["name"] != a.container_name))
+        target = existing[0]
         if target["state"] == "running":
             ui.info(L(f"using running container {target['name']}", f"使用正在运行的容器 {target['name']}"))
             return target["name"]
@@ -325,7 +329,7 @@ def real_python(p):
         for c in ("py",):
             w = shutil.which(c)
             if w:
-                r = run([w, "-3", "-c", "import sys; print(sys.executable)"])
+                r = run([w, "-3", "-X", "utf8", "-c", "import sys; print(sys.executable)"])
                 if r.returncode == 0 and "WindowsApps" not in r.stdout:
                     return r.stdout.strip()
     return p
@@ -431,7 +435,7 @@ def merge_json_servers(ui, path, entry, label):
     """Add or replace mcpServers[SERVER_KEY] in a JSON config, keeping everything else."""
     cfg = {}
     if path.exists():
-        txt = path.read_text(encoding="utf-8").strip()
+        txt = path.read_text(encoding="utf-8-sig").strip()   # editors on Windows may add a BOM
         try:
             cfg = json.loads(txt) if txt else {}
         except json.JSONDecodeError as e:
@@ -685,7 +689,7 @@ def stage_check(ui, a, server, docker, container):
     if ui.dry or not container:
         ui.info(L("skipped", "已跳过") + (L(" (dry run)", "（演练）") if ui.dry else L(" (no container)", "（没有容器）")))
         return True
-    env = dict(os.environ, **server_env(a, docker, container))
+    env = dict(os.environ, PYTHONUTF8="1", **server_env(a, docker, container))
     if a.container_name_given:
         env["IIC_CONTAINER"] = container
     r = run([sys.executable, str(server), "--check"], timeout=120, env=env)
@@ -796,13 +800,16 @@ def main():
         running = [c for c in list_containers(docker) if c["state"] == "running"]
         container = running[0]["name"] if running else None
     server = SERVER_SRC
-    if not a.no_mcp and a.client.strip().lower() != "none" and ui.yes(L("register the MCP server with your AI tools?", "把 MCP 服务器注册到你的 AI 工具？"), True):
+    # --client none still copies the server, for clients registered by hand
+    if not a.no_mcp and (a.client.strip().lower() == "none" or ui.yes(L("register the MCP server with your AI tools?", "把 MCP 服务器注册到你的 AI 工具？"), True)):
         server = stage_mcp(ui, a, docker, container)
     if not a.no_skills and ui.yes(L("package and install the skills?", "打包并安装技能？"), True):
         stage_skills(ui, a)
     if docker and container:
         stage_kits(ui, a, docker, container)
     ok = stage_check(ui, a, server, docker, container)
+    if docker and not container and not (a.no_container or a.dry_run or a.interactive):
+        ok = False                                        # pulling, creating or starting the container failed
 
     print(L("\nNext steps:", "\n后续步骤："))
     if not docker:
