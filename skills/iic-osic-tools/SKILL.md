@@ -1,6 +1,6 @@
 ---
 name: iic-osic-tools
-description: "Drive the open-source IC design tools in the user's IIC-OSIC-TOOLS Docker container through the iic-osic-tools MCP server (native tools such as xschem_netlist, ngspice_run, plot_waveforms, magic_drc, klayout_drc, magic_extract, netgen_lvs, parasitic_report, layout_render, verilog_sim, yosys_synth, librelane_run/report, plus run_command and jobs) for agentic analog, digital and mixed-signal IC design on open PDKs (sky130A, gf180mcuD, ihp-sg13g2, ihp-sg13cmos5l, ics55, asap7). Covers PDK selection, simulation, layout and analog layout practice with a checklist for judging a layout, DRC, LVS, parasitic extraction, RTL simulation, synthesis and LibreLane RTL-to-GDS. Use it whenever the user mentions IIC-OSIC-TOOLS, an open PDK or one of these tools, asks to design, simulate, lay out or verify a circuit or chip with open-source tools, or needs the MCP connection set up. Examples: iic-osic-analog-flow, iic-osic-digital-flow."
+description: "Drive the open-source IC design tools in the user's IIC-OSIC-TOOLS Docker container through the iic-osic-tools MCP server (45 native tools such as pdk_info, gmid_lookup, ngspice_run, op_report, measure_waveform, klayout_drc, klayout_lvs, magic_extract, layout_render, verilog_sim, cocotb_run, formal_verify, equiv_check, sta_run, librelane_run, plus run_command and jobs) for agentic analog, digital, RF and mixed-signal IC design on open PDKs (sky130A, gf180mcuD, ihp-sg13g2, ihp-sg13cmos5l, ics55, asap7). Covers PDK selection, simulation, layout and analog layout practice with a checklist for judging a layout, DRC, LVS, parasitic extraction, RTL simulation, synthesis and LibreLane RTL-to-GDS. Use it whenever the user mentions IIC-OSIC-TOOLS, an open PDK or one of these tools, asks to design, simulate, lay out or verify a circuit or chip with open-source tools, or needs the MCP connection set up. Examples: iic-osic-analog-flow, iic-osic-digital-flow."
 ---
 
 # Open-source IC design in IIC-OSIC-TOOLS via MCP
@@ -41,21 +41,29 @@ The tools appear as `…iic-osic-tools__<tool>` (in a cloud session linked to th
 | `launch_gui(command, workdir?, pdk?)` | *showing* xschem, KLayout, magic, GTKWave | detached; a headless Xvfb is started if needed |
 | `screenshot()` | capture that display | wait 1–2 s after `launch_gui` |
 
-**Native EDA tools (server 3.0).** Prefer these over hand-written scripts: each runs one program
+**Native EDA tools (server 3.1).** Prefer these over hand-written scripts: each runs one program
 in batch mode and returns a parsed digest, and pictures where useful. All take `workdir`, `pdk`,
-`std_cell_library`; the long ones take `background=true` (runs as a job). Details, argument lists
-and full analog/digital chains: `references/native-tools.md`.
+`std_cell_library`; the long ones take `background=true` (runs as a job). Details, argument lists,
+full analog/digital chains and how to read the verdicts: `references/native-tools.md`.
 
 | stage | tools |
 |---|---|
+| orientation | `tool_guide` (which of the installed programs fits, with a tested command), `pdk_info` (model includes, devices, cells, layers, corners: look up, don't guess) |
+| sizing | `gmid_lookup` (gm/Id tables, simulated W and fingers for a gm or current) |
 | schematic | `xschem_netlist` (simulation or LVS netlist), `xschem_export` (PNG/SVG/PDF) |
-| simulation | `ngspice_run` (errors, every `.meas`, raw file with all plots), `plot_waveforms` (raw/VCD/CSV → PNG, `db()`, `ph()`, `a-b`) |
-| layout checks | `magic_drc`, `klayout_drc` (PDK sign-off decks), `layout_render`, `layout_info` |
-| LVS / PEX | `magic_extract` (lvs / pex / rcx), `netgen_lvs`, `parasitic_report` (per-net C, matched-pair symmetry) |
-| digital | `verilog_lint`, `verilog_sim` (RTL or gate-level), `yosys_synth`, `librelane_run`, `librelane_report` |
+| simulation | `ngspice_run` (errors, every `.meas`, raw file with all plots), `xyce_run` (cross-check, harmonic balance), `op_report` (region and margin of every transistor), `measure_waveform` (gain, GBW, PM, settling, jitter, THD, noise), `plot_waveforms` (raw/VCD/CSV → PNG, `db()`, `ph()`, `a-b`), `veriloga_compile` |
+| layout checks | `klayout_drc` (PDK sign-off decks), `magic_drc`, `gdscheck_drc` (fast), `layout_render`, `layout_info`, `gds_diff` |
+| LVS / PEX / ERC | `magic_extract` (lvs / pex / rcx) + `netgen_lvs`, `klayout_lvs` (IHP, gf180, ics55, asap7), `erc_check`, `parasitic_report` (per-net C, matched-pair symmetry), `kpex_extract` |
+| block to chip | `macro_export` (LEF, blackbox, liberty for LibreLane), `gds_fill` |
+| RTL | `verilog_lint`, `sv_lint`, `verilog_sim` (RTL or gate-level), `cocotb_run`, `vhdl_sim`, `coverage_report`, `formal_verify`, `cdc_check`, `hdl_convert`, `riscv_run` |
+| implementation | `yosys_synth`, `equiv_check`, `librelane_run`, `librelane_report`, `sta_run`, `fpga_build` |
+| RF | `sparam_report`, `fit_lumped`, `inductance_extract`, `capacitance_extract` |
 
 If they are not in the tool list, the user's server is older: use `run_command` with the commands in
 the flow references and suggest re-running the installer.
+
+`NOTHING WAS PROVEN`, `INVALID`, `UNPROVEN`, `not converged` in a result mean there is no verdict: fix
+the setup, never report it as a pass.
 
 Ground rules, each learned the hard way:
 1. **PDK per call.** The container default is usually `ihp-sg13g2` (and `$DESIGNS/.designinit` may
@@ -102,19 +110,20 @@ small `env.sh` (sets `PROJ`, runs `source sak-pdk-script.sh <pdk>`, plus tool se
 `README.md` of rerun commands. Fix specifications up front and tell the user what you assumed.
 
 **Analog / custom** (`references/analog-flow.md`):
-specs → device characterization (gm/Id) → sizing → schematic (xschem; `xschem_netlist`)
-→ ngspice/Xyce simulation (OP, AC, noise, transient, corners, Monte Carlo; `ngspice_run`,
-`plot_waveforms`) → layout (magic scripted or KLayout PCells), following
+specs → device characterization and sizing (gm/Id; `gmid_lookup`) → schematic (xschem;
+`xschem_netlist`) → ngspice/Xyce simulation (OP with `op_report` first, then AC, noise, transient,
+corners, Monte Carlo; `ngspice_run`, `measure_waveform`, `plot_waveforms`) → layout (magic scripted or KLayout PCells), following
 `references/analog-layout-guide.md` (matching, dummies, LDE, symmetric routing, guard rings,
 EM/IR, antenna) → DRC (`magic_drc`, `klayout_drc`) → LVS (`magic_extract` + `netgen_lvs`, or
-KLayout for IHP) → PEX (`magic_extract` pex/rcx) and symmetry (`parasitic_report`) → post-layout
+`klayout_lvs` for IHP and gf180) → PEX (`magic_extract` pex/rcx) and symmetry (`parasitic_report`) → post-layout
 simulation → judge the layout with the guide's §9 checklist → report. A complete worked example with
 reusable scripts: the **iic-osic-analog-flow** skill (telescopic-cascode fully differential OTA and
 folded-cascode op amp in sky130A, schematic to RC-extracted verification and IEEE report).
 
 **Digital** (`references/digital-flow.md`):
-RTL (Verilog/SystemVerilog/VHDL) → simulation (Icarus `iverilog`, Verilator, cocotb) → lint and
-synthesis check (Yosys, Verilator `--lint-only`) → LibreLane RTL-to-GDS (floorplan, placement, CTS,
+RTL (Verilog/SystemVerilog/VHDL) → lint (`verilog_lint`, `sv_lint`, `cdc_check`) → simulation
+(`verilog_sim`, `cocotb_run`, `vhdl_sim`) with `coverage_report` and `formal_verify` → synthesis check
+(`yosys_synth`, `equiv_check`) → LibreLane RTL-to-GDS (floorplan, placement, CTS,
 routing, STA, DRC/LVS/antenna) via `start_job` → read `final/` metrics and reports → view the GDS
 render.
 ```bash
@@ -126,7 +135,7 @@ config template, timing diagnosis, multi-corner closure, report): the **iic-osic
 (UART controller in sky130A, clean at nine sign-off corners).
 
 **Mixed-signal**: design the analog macro to a GDS + LEF + a Verilog behavioural/blackbox model,
-harden the digital part with LibreLane, and integrate the macro (`MACROS` in the LibreLane config),
+harden the digital part with LibreLane, (`macro_export` writes the views) and integrate the macro (`MACROS` in the LibreLane config),
 then run top-level DRC/LVS. For co-simulation use ngspice with digital models or a behavioural
 Verilog model of the analog block in the digital testbench. Keep the macro's pins on a routing grid
 and its power straps compatible with the PDN.
@@ -143,7 +152,7 @@ and its power straps compatible with the PDN.
 
 ## Files
 
-- `references/native-tools.md`: the native EDA tools, their arguments and outputs, analog and digital chains.
+- `references/native-tools.md`: the native EDA tools, their arguments and outputs, how to read verdicts, analog, layout, digital and RF chains.
 - `references/analog-layout-guide.md`: how to lay out analog circuits properly (matching, common centroid, dummies, WPE/LOD, routing symmetry, guard rings, EM/IR, antenna) and a checklist for judging a layout with the native tools.
 - `references/container-and-mcp.md`: install (one-line and interactive), configuration, tool behaviour, display modes, long jobs, moving files.
 - `references/pdks.md`: per-PDK paths, ngspice includes (tested), device names, setup files, licences.

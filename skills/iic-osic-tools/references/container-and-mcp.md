@@ -10,9 +10,10 @@ The agent's other routes into the container fail:
 
 `server/iic_osic_mcp.py` (stdio, Python standard library only) runs on the host and only ever calls
 `docker ps`, `docker inspect` and `docker exec` into the one IIC-OSIC-TOOLS container.
-`server/eda_helper.py` must sit next to it: the native EDA tools (server 3.0) copy it into the
-container (`/tmp/iic_mcp/eda_helper_<hash>.py`, once per container and version) and run it there
-with the container's Python.
+The other files of `server/` must sit next to it: `eda_helper.py` and the `eda_*.py` modules (the
+container half of the native EDA tools) and `tool_catalog.json` (read by `tool_guide`). The server
+copies the Python files into the container (`/tmp/iic_mcp/eda_<hash>/`, once per container and
+version) and runs them there with the container's Python.
 
 ## Install
 One line, from the repository (`install/` folder), with defaults: pulls the image, starts the
@@ -80,7 +81,8 @@ Other MCP clients (Cursor, Windsurf, Gemini CLI, Cline: `mcpServers` JSON; VS Co
 | `view_image` | reads the file with Python/Pillow in the container | converts and downscales to stay under ~4.5 MB |
 | `launch_gui` | `docker exec -d` | ensures an X server on `IIC_DISPLAY` |
 | `screenshot` | ImageMagick `import`, else `xwd`+`convert`, else Pillow `ImageGrab` | the 2026.11 image has Pillow, not ImageMagick |
-| native tools (`xschem_netlist` … `librelane_report`) | `docker exec … bash -lc '<pdk switch>; exec python3 /tmp/iic_mcp/eda_helper_<hash>.py <tool> <base64 JSON>'` | the helper prints one `@@IIC_RESULT@@{json}` line (text, images, is_error); `background=true` runs the same command through `start_job` with `--text`; `librelane_run` is a `start_job` of `librelane --manual-pdk …`. Reference: `native-tools.md` |
+| `tool_guide` | reads `tool_catalog.json` on the host | works without a running container |
+| native tools (`pdk_info` … `coverage_report`) | `docker exec … bash -lc '<pdk switch>; exec python3 /tmp/iic_mcp/eda_<hash>/eda_helper.py <tool> <base64 JSON>'` | the helper prints one `@@IIC_RESULT@@{json}` line (text, images, is_error); `background=true` runs the same command through `start_job` with `--text`; `librelane_run` is a `start_job` of `librelane --manual-pdk …`. Reference: `native-tools.md` |
 
 PDK switching: the container's `sak-pdk` is an alias for `source sak-pdk-script.sh`. That script's
 exit status is meaningless (its last line is `[ -n "$GF_PDK_OPTION" ] && echo …`), so the server checks

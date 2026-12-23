@@ -18,6 +18,9 @@ printf 'source $env(PDK_ROOT)/$env(PDK)/libs.tech/xschem/xschemrc\nappend XSCHEM
 Start every command with `source /foss/designs/<proj>/env.sh;` (or pass `pdk=`).
 
 ## 1. Device characterization (gm/Id)
+`gmid_lookup` does this for sky130A, gf180mcuD and the IHP PDKs: tables per L, or W and fingers for a
+wanted gm or current, simulated with the PDK models and cached. `op_report` then prints the same
+quantities for every transistor of the real circuit. By hand, for other devices:
 Sweep VGS at fixed VDS for a few L values with `.dc` + `.save @m.xm.<model>[gm]` etc. and tabulate
 gm/Id, Id/W, gm/gds, fT vs L. Do it once per PDK and device flavour; keep the table in the project.
 Operating-point parameter names depend on the model and the wrapper. For sky130 they look like
@@ -46,7 +49,9 @@ Xyce tb.cir                                    # Xyce: SPICE dialect differences
   45 combinations (5 process × 3 V × 3 T) run in a few minutes for an OTA: use `start_job`.
 - Monte Carlo: sky130 and gf180 have mismatch/statistical sections; IHP has `*_mismatch.lib` /
   `*_stat.lib` files. Loop in a `.control` block with `reset`/`alter` or run N netlists in parallel.
-- Measure with `meas`/`wrdata` into files, parse with Python, print a summary table.
+- Measure with `measure_waveform` (gain, GBW, phase margin, settling, noise, THD), or `meas`/`wrdata`
+  into files and a small Python table for sweeps.
+- Parallel ngspice runs: set `num_threads=1` for each (`troubleshooting.md`, "PDK and environment").
 
 ## 4. Layout
 - **Scripted magic** (sky130, gf180; works for IHP too): PDK device generators
@@ -72,7 +77,7 @@ magic … extract_lvs.tcl          # extract all; ext2spice lvs; ext2spice -o <c
 netgen -batch lvs "<cell>_ext.spice <cell>" "<cell>_sch.spice <cell>" $NETGEN_SETUP lvs.rpt > netgen.log
 grep -E 'Final result|match' netgen.log | tail -3      # want "Circuits match uniquely."
 ```
-IHP: use the KLayout LVS (`libs.tech/klayout/tech/lvs/run_lvs.py`, `sg13g2.lvs`; see its README) against a CDL/SPICE netlist.
+IHP, gf180, ics55, asap7: `klayout_lvs` runs the PDK's own deck against the `xschem_netlist(lvs=true)` netlist.
 
 ## 7. Parasitic extraction and post-layout simulation
 magic: `extract do resistance; extract all; ext2sim labels on; ext2sim; extresist tolerance 10;

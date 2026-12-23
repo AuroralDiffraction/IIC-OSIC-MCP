@@ -35,6 +35,12 @@ iic-osic-digital-flow (LibreLane, Yosys, OpenROAD, Icarus, Verilator, timing clo
 | `source sak-pdk-script.sh X` returns 1 but `$PDK` is right **(seen)** | the script's last line is a false `[ -n "$GF_PDK_OPTION" ]` test | check `$PDK`, not the exit status |
 | xschem symbols missing (`not found` boxes) | project xschemrc copies instead of sourcing the PDK xschemrc, or wrong PDK | `source $env(PDK_ROOT)/$env(PDK)/libs.tech/xschem/xschemrc` in the project xschemrc |
 | KLayout warns about `GF_PDK_OPTION` | gf180 without the switch | select gf180mcuD with `pdk=` (sets it to D) |
+| several ngspice runs at once are slower than expected **(seen)** | the image's `spinit` sets `num_threads=8`, so every process starts 8 threads (`OMP_NUM_THREADS` does not change it) | make a folder with a `.spiceinit` holding `source <the PDK's .spiceinit>` (if `$SPICE_USERINIT_DIR` has one) and `set num_threads=1`, and run with `SPICE_USERINIT_DIR=<that folder>` |
+| parallel sky130 runs get killed or the PC swaps | each ngspice with the full sky130 models took about 380 MB (IHP: 20 MB) | limit the number of runs by memory as well as by cores |
+| IHP KLayout LVS: circuit missing, or "match" on nothing **(seen)** | devices written as `X` calls (simulation netlist) are dropped by the deck | `xschem_netlist(lvs=true)`; `klayout_lvs` converts MOS, C, R and diodes itself |
+| `FasterCap` (or another tool) not found from `docker exec … bash -c` **(seen)** | tool paths are set in the login shell | `bash -lc`, or the MCP tools |
+| the rest of a shell loop or here-document is skipped after `sta`/`openroad` **(seen)** | they read standard input | add `</dev/null` |
+| own Python packages vanish after setting `PYTHONPATH` **(seen)** | the image uses `PYTHONPATH` for its tools | extend it: `PYTHONPATH=mydir:$PYTHONPATH` |
 | `$DESIGNS/.designinit` silently changes the PDK | user config sourced at login | read it (`environment` reports it); pass `pdk=` explicitly |
 
 ## Digital flow

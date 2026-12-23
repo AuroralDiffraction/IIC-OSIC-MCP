@@ -35,14 +35,14 @@ and writes up the results, all inside your own container. Any AI tool that speak
 
 ```
 AI assistant / coding agent (any MCP client)
-   │  MCP: native EDA tools  xschem_netlist · ngspice_run · plot_waveforms · magic_drc
-   │       klayout_drc · magic_extract · netgen_lvs · parasitic_report · layout_render
-   │       verilog_lint · verilog_sim · yosys_synth · librelane_run · librelane_report …
+   │  MCP: 45 native EDA tools  pdk_info · gmid_lookup · ngspice_run · op_report · measure_waveform
+   │       klayout_drc · klayout_lvs · magic_extract · parasitic_report · layout_render · macro_export
+   │       verilog_sim · cocotb_run · formal_verify · equiv_check · yosys_synth · librelane_run · sta_run …
    │       shell + files       environment · run_command · start_job · job_status
    │       write_file · read_file · view_image · launch_gui · screenshot
    ▼
 server/iic_osic_mcp.py   stdio, Python standard library only; runs only docker ps / inspect / exec
-server/eda_helper.py     copied into the container: drives each tool in batch mode, parses its output
+server/eda_*.py          copied into the container: drive each tool in batch mode, parse its output
    ▼
 IIC-OSIC-TOOLS container   /foss/designs = your designs folder   /foss/pdks = open PDKs
 ```
@@ -221,16 +221,32 @@ one helps. All of them take `pdk=` and `workdir=`; the long ones take `backgroun
 
 | tool | what it returns |
 |---|---|
+| `tool_guide` | which of the 100+ installed programs fits a task, with a tested command line and known pitfalls |
+| `pdk_info` | model include lines, devices, standard cells, layers and corners read from the installed PDK |
+| `gmid_lookup` | gm/Id tables and simulated device sizes from the PDK models |
 | `xschem_netlist` / `xschem_export` | SPICE / Verilog / LVS netlist with subcircuits and messages; schematic as PNG / SVG / PDF |
 | `ngspice_run` | errors, every `.meas` value (and those that printed nothing), one raw file with all plots |
+| `xyce_run` / `veriloga_compile` | the same circuit in Xyce, harmonic balance; Verilog-A to OSDI |
+| `op_report` | region, current, gm, gds and saturation margin of every transistor; devices in triode, floating nodes, power |
+| `measure_waveform` | gain, GBW, phase margin, slew, settling, frequency, jitter, SNDR, THD, integrated noise |
 | `plot_waveforms` | PNG of signals from raw / VCD / CSV, with `db()`, `ph()`, `a-b`, and min/max/last |
-| `magic_drc` / `klayout_drc` | violations per rule with locations; KLayout uses each PDK's sign-off deck (sky130A, gf180mcu, IHP) |
+| `magic_drc` / `klayout_drc` / `gdscheck_drc` | violations per rule with locations; KLayout uses each PDK's sign-off deck (sky130A, gf180mcu, IHP) |
+| `klayout_lvs` / `erc_check` | LVS with the PDK's KLayout deck; floating gates, supply shorts, wrong bulk ties, overvoltage |
 | `magic_extract` / `netgen_lvs` | LVS, C or RC-extracted netlists; MATCH / MISMATCH with device and net counts and mismatch context |
 | `parasitic_report` | capacitance per net, largest couplings, symmetry of matched pairs (outp/outn) and what breaks it |
+| `kpex_extract` | a second extraction (2.5D or field solver) to check magic against |
 | `layout_render` / `layout_info` | layout PNG with PDK layer colours (layer filter, zoom region); cells, size, layers, pin labels |
-| `verilog_lint` / `verilog_sim` | Verilator lint by warning type; Icarus run with PASS/FAIL verdict, RTL or gate-level |
+| `gds_diff` / `gds_fill` / `macro_export` | what an edit changed, per layer; density fill; LEF, blackbox and liberty of an analog block for LibreLane |
+| `verilog_lint` / `sv_lint` / `cdc_check` | Verilator, slang and verible findings by type; every clock-domain crossing, synchronized or not |
+| `verilog_sim` / `cocotb_run` / `vhdl_sim` | PASS/FAIL verdict with the failing check and its time; Icarus (RTL or gate-level), Verilator, GHDL, NVC |
+| `coverage_report` / `formal_verify` | lines and branches never executed; assertions proven or refuted with a counterexample |
+| `hdl_convert` / `riscv_run` | SystemVerilog, VHDL, Veryl to Verilog-2005; C programs on a RISC-V simulator or as a memory image |
 | `yosys_synth` | area and cell statistics against the PDK's typical liberty |
+| `equiv_check` / `sta_run` | netlist proven equal to the RTL; slack, fmax and worst paths at several corners |
+| `fpga_build` | bitstream, fit and fmax for iCE40 and ECP5 |
 | `librelane_run` / `librelane_report` | RTL-to-GDS as a job; per-corner slack, slew/cap/fanout, antenna, DRC/LVS/XOR, verdict, render |
+| `sparam_report` / `fit_lumped` | Touchstone checks and plots; S-parameters to a SPICE subcircuit |
+| `inductance_extract` / `capacitance_extract` | R, L, Q and coupling (FastHenry); 3D capacitance matrix (FasterCap) |
 
 Shell and file tools for everything else:
 
@@ -301,7 +317,9 @@ DRC 0, LVS match.
 ## Repository layout
 ```
 server/iic_osic_mcp.py         the MCP server
-server/eda_helper.py           container side of the native EDA tools (copied in on first use)
+server/eda_*.py                container side of the native EDA tools (copied in on first use)
+server/tool_catalog.json       catalog of the installed programs behind tool_guide
+tests/                         live tests of the native tools (need a running container)
 install/                       install.sh, install.ps1 (one-line), setup.py (quick / --interactive /
                                --print-config), package_skill.py, deploy_kit.py
 skills/iic-osic-tools/         generic skill (+ references: native tools, container, PDKs, analog, layout guide, digital, troubleshooting)

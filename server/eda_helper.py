@@ -2,8 +2,8 @@
 """
 eda_helper.py - container-side half of the IIC-OSIC-MCP native tools.
 
-iic_osic_mcp.py (on the host) copies this file into the IIC-OSIC-TOOLS container
-(/tmp/iic_mcp/eda_helper_<hash>.py) and runs
+iic_osic_mcp.py (on the host) copies this file and the other eda_*.py modules into the
+IIC-OSIC-TOOLS container (/tmp/iic_mcp/eda_<hash>/) and runs
 
     python3 eda_helper.py <tool> <base64 JSON arguments> [--text]
 
@@ -20,6 +20,7 @@ Pillow, cairosvg, the klayout Python module); it falls back gracefully when one 
 import base64
 import glob
 import gzip
+import importlib
 import io
 import json
 import os
@@ -895,6 +896,7 @@ def t_parasitic_report(a):
         n = n.lower()
         n = re.sub(r"\.[nt]\d+$", "", n)    # extresist sub-nodes: net.n12, net.t3
         n = re.sub(r"#\d+$", "", n)
+        n = re.sub(r"\.(\$\d+|p\d+)\.\w+$", "", n)    # kpex RC sub-nodes: net.$12.metal1, net.p0.nsd
         return n
     cg, cc, rr, nres = {}, {}, {}, 0
     for line in text.splitlines():
@@ -923,6 +925,13 @@ def t_parasitic_report(a):
     for (x, y), v in cc.items():
         tot[x] = tot.get(x, 0) + v
         tot[y] = tot.get(y, 0) + v
+    if not tot:
+        raise Fail(f"{path} contains no parasitic capacitors, so there is nothing to compare: give the netlist of "
+                   "magic_extract mode=pex or rcx, or of kpex_extract.")
+    missing = sorted({n for pr in a.get("pairs") or [] for n in pr if base(n) not in tot})
+    if missing:
+        raise Fail(f"no capacitance on net(s) {', '.join(missing)} in {path}: wrong name? Nets: "
+                   + ", ".join(sorted(tot, key=lambda n: -tot[n])[:40]))
     top = int(a.get("top") or 25)
     r = [f"parasitics in {path}: {len(cg)} nets with C to ground, {len(cc)} coupling pairs, {nres} resistors",
          f"[total C per net, fF] (ground + all coupling; top {top})"]
@@ -981,7 +990,9 @@ def lyp_names(lyp):
         root = ET.parse(lyp).getroot()
         for p in root.iter("properties"):
             src, nm = p.findtext("source") or "", p.findtext("name") or ""
-            m = re.match(r"\s*(\d+)/(\d+)", src)
+            m = re.search(r"(\d+)/(\d+)", src)
+            if m and not nm:  # gf180mcu.lyp leaves <name> empty and writes "metal1 34/0@1" as the source
+                nm = src[:m.start()].strip()
             if m and nm:
                 names.setdefault((int(m.group(1)), int(m.group(2))), nm)
     except Exception:
@@ -1079,7 +1090,7 @@ def t_layout_render(a):
         while not it.at_end():
             node = it.current()
             key1 = f"{node.source_layer}/{node.source_datatype}"
-            nm = (node.name or "").lower()
+            nm = (node.name or node.source_name or "").lower()
 
             def hit(lst):
                 return any(s == key1 or (nm and (s == nm or nm.startswith(s + ".") or nm.startswith(s + " ")
@@ -1506,7 +1517,20 @@ TOOLS = {
 }
 
 
+def load_modules():
+    """Add the tools of the sibling eda_*.py modules. They import their utilities `from eda_helper`:
+    register this running script under that name, or they would get a second Fail class."""
+    sys.modules.setdefault("eda_helper", sys.modules[__name__])
+    here = os.path.dirname(os.path.abspath(__file__))
+    sys.path.insert(0, here)
+    for f in sorted(glob.glob(os.path.join(here, "eda_*.py"))):
+        name = os.path.splitext(os.path.basename(f))[0]
+        if name != "eda_helper":
+            TOOLS.update(importlib.import_module(name).TOOLS)
+
+
 def main():
+    load_modules()
     if len(sys.argv) < 3 or sys.argv[1] not in TOOLS:
         print(f"usage: eda_helper.py <{'|'.join(TOOLS)}> <base64-json> [--text]", file=sys.stderr)
         sys.exit(2)

@@ -32,14 +32,14 @@
 
 ```
 AI 助手 / 编程智能体（任意 MCP 客户端）
-   │  MCP: 原生 EDA 工具  xschem_netlist · ngspice_run · plot_waveforms · magic_drc
-   │       klayout_drc · magic_extract · netgen_lvs · parasitic_report · layout_render
-   │       verilog_lint · verilog_sim · yosys_synth · librelane_run · librelane_report …
+   │  MCP: 45 个原生 EDA 工具  pdk_info · gmid_lookup · ngspice_run · op_report · measure_waveform
+   │       klayout_drc · klayout_lvs · magic_extract · parasitic_report · layout_render · macro_export
+   │       verilog_sim · cocotb_run · formal_verify · equiv_check · yosys_synth · librelane_run · sta_run …
    │       shell 与文件     environment · run_command · start_job · job_status
    │       write_file · read_file · view_image · launch_gui · screenshot
    ▼
 server/iic_osic_mcp.py   stdio，仅用 Python 标准库；只执行 docker ps / inspect / exec
-server/eda_helper.py     复制到容器中：以批处理方式驱动各工具并解析输出
+server/eda_*.py          复制到容器中：以批处理方式驱动各工具并解析输出
    ▼
 IIC-OSIC-TOOLS 容器   /foss/designs = 你的设计文件夹   /foss/pdks = 开源 PDK
 ```
@@ -213,16 +213,32 @@ IIC_PDK = "sky130A"
 
 | 工具 | 返回内容 |
 |---|---|
+| `tool_guide` | 在 100 多个已安装的程序中查找适合当前任务的工具，附经过测试的命令行和已知问题 |
+| `pdk_info` | 从已安装的 PDK 读取模型引用语句、器件、标准单元、图层和工艺角 |
+| `gmid_lookup` | 基于 PDK 模型的 gm/Id 表格和仿真得到的器件尺寸 |
 | `xschem_netlist` / `xschem_export` | SPICE / Verilog / LVS 网表及子电路和提示信息；原理图的 PNG / SVG / PDF |
 | `ngspice_run` | 错误、每个 `.meas` 的结果（以及没有输出结果的 `.meas`）、包含全部分析的 raw 文件 |
+| `xyce_run` / `veriloga_compile` | 用 Xyce 仿真（对照验证、谐波平衡）；把 Verilog-A 编译为 OSDI |
+| `op_report` | 每个晶体管的工作区、电流、gm、gds 和饱和裕量；处于线性区的器件、浮空节点、功耗 |
+| `measure_waveform` | 增益、GBW、相位裕度、压摆率、建立时间、频率、抖动、SNDR、THD、积分噪声 |
 | `plot_waveforms` | 从 raw / VCD / CSV 绘制信号的 PNG，支持 `db()`、`ph()`、`a-b`，并给出最小 / 最大 / 末值 |
-| `magic_drc` / `klayout_drc` | 按规则统计的违例及位置；KLayout 使用各 PDK 的签核规则文件（sky130A、gf180mcu、IHP） |
+| `magic_drc` / `klayout_drc` / `gdscheck_drc` | 按规则统计的违例及位置；KLayout 使用各 PDK 的签核规则文件（sky130A、gf180mcu、IHP） |
+| `klayout_lvs` / `erc_check` | 使用 PDK 的 KLayout 规则做 LVS；浮空栅极、电源短路、错误的衬底连接、过压 |
 | `magic_extract` / `netgen_lvs` | LVS、C 或 RC 提取网表；MATCH / MISMATCH、器件和网络数量以及不匹配处的上下文 |
 | `parasitic_report` | 每个网络的电容、最大耦合电容、匹配网络对（outp/outn）的对称性及其破坏来源 |
+| `kpex_extract` | 第二种寄生提取（2.5D 或场求解器），用于对照 magic 的结果 |
+| `gds_diff` / `gds_fill` / `macro_export` | 按图层比较两个版图；密度填充；为 LibreLane 生成模拟模块的 LEF、黑盒模型和 liberty |
 | `layout_render` / `layout_info` | 按 PDK 图层颜色渲染的版图 PNG（可筛选图层、放大区域）；单元、尺寸、图层、引脚标签 |
-| `verilog_lint` / `verilog_sim` | 按警告类型汇总的 Verilator lint；Icarus 仿真及 PASS/FAIL 结论，支持 RTL 或门级 |
+| `verilog_lint` / `sv_lint` / `cdc_check` | 按类型汇总的 Verilator、slang 和 verible 检查结果；每一处跨时钟域路径是否已同步 |
+| `verilog_sim` / `cocotb_run` / `vhdl_sim` | PASS/FAIL 结论、失败的检查及其时间；Icarus（RTL 或门级）、Verilator、GHDL、NVC |
+| `coverage_report` / `formal_verify` | 从未执行的代码行和分支；断言得到证明，或给出反例 |
+| `hdl_convert` / `riscv_run` | 把 SystemVerilog、VHDL、Veryl 转换为 Verilog-2005；在 RISC-V 模拟器上运行 C 程序或生成存储器镜像 |
 | `yosys_synth` | 基于 PDK 典型工艺角 liberty 的面积和单元统计 |
+| `equiv_check` / `sta_run` | 证明网表与 RTL 等价；多个工艺角下的时序裕量、最高频率和最差路径 |
+| `fpga_build` | iCE40 和 ECP5 的比特流、资源占用和最高频率 |
 | `librelane_run` / `librelane_report` | 以后台任务运行 RTL 到 GDS；各工艺角时序裕量、slew/cap/fanout、天线、DRC/LVS/XOR、结论和版图渲染 |
+| `sparam_report` / `fit_lumped` | 检查并绘制 Touchstone 文件；把 S 参数转换为 SPICE 子电路 |
+| `inductance_extract` / `capacitance_extract` | R、L、Q 和互感（FastHenry）；三维电容矩阵（FasterCap） |
 
 其他工作使用 shell 和文件工具：
 
@@ -291,7 +307,9 @@ IIC_PDK = "sky130A"
 ## 仓库结构
 ```
 server/iic_osic_mcp.py         MCP 服务器
-server/eda_helper.py           原生 EDA 工具的容器端（首次使用时复制进容器）
+server/eda_*.py                原生 EDA 工具的容器端（首次使用时复制进容器）
+server/tool_catalog.json       已安装程序的目录，供 tool_guide 使用
+tests/                         原生工具的实机测试（需要正在运行的容器）
 install/                       install.sh、install.ps1（一行安装）、setup.py（快速 / --interactive /
                                --print-config）、package_skill.py、deploy_kit.py
 skills/iic-osic-tools/         通用技能（+ 参考：原生工具、容器、PDK、模拟、版图指南、数字、故障排查）

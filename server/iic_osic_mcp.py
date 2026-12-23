@@ -21,10 +21,18 @@ Tools
   screenshot    capture that display as a PNG
 
 Native EDA tools (each drives one program in batch mode and returns parsed results; the work
-is done by eda_helper.py, which this server copies into the container on first use)
-  xschem_netlist  xschem_export  ngspice_run  plot_waveforms
-  magic_drc  magic_extract  netgen_lvs  parasitic_report  klayout_drc  layout_render  layout_info
-  verilog_lint  verilog_sim  yosys_synth  librelane_run  librelane_report
+is done by eda_helper.py and the eda_*.py modules, which this server copies into the container
+on first use)
+  orientation   tool_guide (which of the installed programs to use)  pdk_info
+  analog        xschem_netlist  xschem_export  ngspice_run  xyce_run  plot_waveforms
+                measure_waveform  op_report  gmid_lookup  veriloga_compile
+  layout        layout_render  layout_info  magic_drc  klayout_drc  gdscheck_drc  magic_extract
+                netgen_lvs  klayout_lvs  parasitic_report  kpex_extract  erc_check  gds_diff
+                gds_fill  macro_export
+  digital       verilog_lint  sv_lint  verilog_sim  vhdl_sim  cocotb_run  coverage_report
+                formal_verify  equiv_check  cdc_check  hdl_convert  yosys_synth  sta_run
+                librelane_run  librelane_report  fpga_build  riscv_run
+  RF            sparam_report  fit_lumped  inductance_extract  capacitance_extract
 
 Environment variables (all optional)
   IIC_CONTAINER   container name; default: the one running container whose name or image
@@ -52,7 +60,7 @@ import threading
 import time
 
 SERVER_NAME = "iic-osic-tools"
-SERVER_VERSION = "3.0.0"
+SERVER_VERSION = "3.1.0"
 DOCKER = os.environ.get("IIC_DOCKER", "docker")
 MATCH = os.environ.get("IIC_MATCH", "iic-osic-tools").lower()
 DEFAULT_PDK = os.environ.get("IIC_PDK", "").strip()
@@ -442,36 +450,118 @@ def tool_screenshot(args):
 
 # ---------------------------------------------------------------- native EDA tools
 
-HELPER_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "eda_helper.py")
+SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
 HELPER_MARK = b"@@IIC_RESULT@@"
 _helper_ok = set()
 _helper_lock = threading.Lock()
 
 
-def helper_source():
+def helper_sources():
+    """{file name: text} of the container half: eda_helper.py and the eda_*.py tool modules."""
     try:
-        with open(HELPER_FILE, "rb") as f:
-            return f.read()
+        out = {}
+        for n in sorted(os.listdir(SERVER_DIR)):
+            if n.startswith("eda_") and n.endswith(".py"):
+                with open(os.path.join(SERVER_DIR, n), encoding="utf-8") as f:
+                    out[n] = f.read()
+    except OSError as e:
+        raise ToolError(f"Could not read the native tool modules in {SERVER_DIR}: {e}")
+    if "eda_helper.py" not in out:
+        raise ToolError(f"eda_helper.py is missing next to the server ({SERVER_DIR}). Re-run the "
+                        "installer: the native EDA tools need the eda_*.py files.")
+    return out
+
+
+HELPER_WRITER = """
+import json, os, shutil, sys, tempfile
+dst = sys.argv[1]
+if not os.path.isfile(dst + "/eda_helper.py"):
+    root = os.path.dirname(dst)
+    os.makedirs(root, exist_ok=True)
+    try:
+        os.chmod(root, 0o1777)
     except OSError:
-        raise ToolError(f"eda_helper.py is missing next to the server ({HELPER_FILE}). Re-run the "
-                        "installer: the native EDA tools need both files.")
+        pass
+    tmp = tempfile.mkdtemp(dir=root)
+    os.chmod(tmp, 0o755)
+    for name, text in json.load(sys.stdin).items():
+        with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
+            f.write(text)
+    try:
+        os.rename(tmp, dst)
+    except OSError:
+        shutil.rmtree(tmp)
+"""
 
 
 def ensure_helper(container):
-    """Copy eda_helper.py into the container once (content-addressed under /tmp/iic_mcp)."""
-    src = helper_source()
-    path = f"/tmp/iic_mcp/eda_helper_{hashlib.sha256(src).hexdigest()[:12]}.py"
-    key = (container, path)
+    """Copy the eda_*.py modules into the container once (content-addressed under /tmp/iic_mcp)."""
+    payload = json.dumps(helper_sources(), sort_keys=True).encode("utf-8")
+    folder = f"/tmp/iic_mcp/eda_{hashlib.sha256(payload).hexdigest()[:12]}"
+    key = (container, folder)
     with _helper_lock:
-        if key in _helper_ok:
-            return path
-        script = (f'f={path}; [ -s "$f" ] && exit 0; mkdir -p /tmp/iic_mcp && chmod 1777 /tmp/iic_mcp 2>/dev/null; '
-                  'cat > "$f.$$" && mv -f "$f.$$" "$f"')
-        r = run(exec_args(container, "/", "-i") + ["bash", "-c", script], 60, input_bytes=src)
-        if r.returncode != 0:
-            raise ToolError("Could not copy eda_helper.py into the container: " + dec(r.stderr).strip())
-        _helper_ok.add(key)
-        return path
+        if key not in _helper_ok:
+            r = run(exec_args(container, "/", "-i") + ["python3", "-c", HELPER_WRITER, folder], 60,
+                    input_bytes=payload)
+            if r.returncode != 0:
+                raise ToolError("Could not copy the native tool modules into the container: "
+                                + dec(r.stderr).strip())
+            _helper_ok.add(key)
+    return f"{folder}/eda_helper.py"
+
+
+CATALOG_FILE = os.path.join(SERVER_DIR, "tool_catalog.json")
+
+
+def catalog_entry(e):
+    lines = [f"{e['name']} [{e['area']}]: {e['what']}"]
+    if e.get("use_when"):
+        lines.append(f"  use when: {e['use_when']}")
+    if e.get("native"):
+        lines.append(f"  native MCP tool: {e['native']}")
+    if e.get("cmd"):
+        lines.append(f"  {'run here' if e.get('tested') else 'untested'}: {e['cmd']}")
+    if e.get("notes"):
+        lines.append(f"  notes: {e['notes']}")
+    return "\n".join(lines)
+
+
+def tool_guide(args):
+    try:
+        with open(CATALOG_FILE, encoding="utf-8") as f:
+            cat = json.load(f)
+    except (OSError, ValueError) as e:
+        raise ToolError(f"tool_catalog.json is missing or unreadable ({e}). Re-run the installer.")
+    entries = cat["tools"]
+    query, area = str(args.get("query") or "").lower().strip(), str(args.get("area") or "").lower().strip()
+    areas = sorted({e["area"] for e in entries})
+    if area:
+        entries = [e for e in entries if e["area"].lower() == area]
+        if not entries:
+            raise ToolError(f"No area '{area}'. Areas: {', '.join(areas)}")
+    if not query:
+        n = sum(e["area"] != "not installed" for e in entries)
+        r = [f"{n} programs in IIC-OSIC-TOOLS (checked on image {cat['image']}); * = has a native MCP tool"]
+        for ar in ([area] if area else areas):
+            r.append(f"[{ar}] " + ", ".join(e["name"] + ("*" if e.get("native") else "")
+                                            for e in entries if e["area"].lower() == ar.lower()))
+        r.append("Pass query=<program name or task words> for what it does, a tested command line and pitfalls.")
+        return text_result("\n".join(r))
+    exact = [e for e in entries if e["name"].lower() == query]
+    if exact:
+        return text_result("\n\n".join(catalog_entry(e) for e in exact))
+    words = [w for w in re.split(r"[^a-z0-9+]+", query) if len(w) > 1]
+
+    def score(e):
+        name = e["name"].lower()
+        rest = " ".join(str(e.get(k) or "") for k in ("area", "what", "use_when", "native", "notes")).lower()
+        return sum(5 * (w in name) + 2 * bool(re.search(r"\b" + re.escape(w), rest)) for w in words)
+    ranked = sorted(((score(e), e) for e in entries), key=lambda t: -t[0])
+    hits = [e for sc, e in ranked if sc > 0][:int(args.get("limit") or 6)]
+    if not hits:
+        raise ToolError(f"Nothing in the catalog matches '{query}'. Areas: {', '.join(areas)}. "
+                        "Call without arguments for the full list.")
+    return text_result("\n\n".join(catalog_entry(e) for e in hits))
 
 
 HOST_ONLY_ARGS = ("workdir", "pdk", "std_cell_library", "background", "job_name")
@@ -547,6 +637,16 @@ JOBS_DIR_PROP = {"jobs_dir": {"type": "string",
                               "description": f"folder holding job folders (default {WORKDIR}/{JOB_DIR})"}}
 
 TOOLS = {
+    "tool_guide": (tool_guide, {
+        "description": (
+            "Catalog of the programs installed in the container (well over a hundred, most have no MCP tool of their own): "
+            "what each is for, when to use it, a tested command line and known pitfalls. Search it before "
+            "writing a script or assuming a program is missing. No arguments: list by area."),
+        "inputSchema": {"type": "object", "properties": {
+            "query": {"type": "string", "description": "program name or task words, e.g. 'clock domain crossing'"},
+            "area": {"type": "string", "description": "list one area only"},
+            "limit": {"type": "integer", "description": "entries returned (default 6)"}}},
+    }),
     "environment": (tool_environment, {
         "description": (
             "Describe the connected IIC-OSIC-TOOLS container: name, image and version, active PDK and "
@@ -647,6 +747,7 @@ def S(desc, props, required=(), bg=True):
 STR, INT, BOOL, NUM = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}, {"type": "number"}
 STRS = {"type": "array", "items": {"type": "string"}}
 NUMS = {"type": "array", "items": {"type": "number"}}
+OBJ = {"type": "object"}
 
 
 def d(base, text):
@@ -779,19 +880,255 @@ NATIVE_TOOLS = {
         "power, routing/magic/KLayout DRC, LVS and XOR counts, flow.log errors, a verdict and the layout render.",
         {"design_dir": STR, "run_dir": STR, "all_metrics": BOOL, "render": d(BOOL, "return final/render PNG (default true)"),
          "max_warnings": INT, "max_width": INT}, [], bg=False)),
+    "pdk_info": (native("pdk_info", 120), S(
+        "Look up facts in the installed PDK instead of recalling them: what=overview (model include lines, a "
+        "ready MOS instance, corners, decks), devices (name, terminal order, parameters), cells (standard cells "
+        "with pins and area), layers (names and GDS numbers) or sections (.lib corners). find= filters by name.",
+        {"what": d(STR, "overview (default), devices, cells, layers, sections"),
+         "find": d(STR, "part of the name"), "limit": d(INT, "entries returned (default 60)")},
+        [], bg=False)),
+    "op_report": (native("op_report", 300), S(
+        "Operating point of every transistor in a testbench netlist (flattened, true W/L): region, id, vgs, vds, "
+        "vth, vdsat, gm, gds, gm/id, saturation margin, plus floating nodes, supply currents and power. Flags "
+        "devices in triode, off or below the margin. The first check of any analog circuit, before AC.",
+        {"netlist": d(STR, "testbench netlist with supplies (analyses and .control are ignored)"),
+         "netlist_text": STR, "margin_mv": d(NUM, "wanted vds - vdsat (default 50)"),
+         "nodes": {"description": "true, or a list of name parts: also list node voltages"},
+         "set": d(OBJ, "override DC values, e.g. {\"vin\": 0.9, \"i0\": \"20u\"}"), "temp_c": NUM,
+         "devices": d(STRS, "only devices matching these regexes"), "max_devices": INT}, [], bg=False)),
+    "gmid_lookup": (native("gmid_lookup", 300), S(
+        "gm/Id sizing with the real PDK models (sky130A, gf180mcuD, ihp-sg13*): table of id/W, vgs, vdsat, "
+        "gm/gds, fT per L and gm/id; with gm_id plus gm or id it returns simulated widths, fingers and "
+        "ready instance lines. Characterizations are cached.",
+        {"device": d(STR, "nmos (default), pmos or a PDK device name"),
+         "l_um": d(NUMS, "channel lengths in um"), "gm_id": d(NUMS, "gm/id targets in 1/V (default 5..25)"),
+         "gm": d(NUM, "wanted gm in S: sizes the device"), "id": d(NUM, "wanted drain current in A: sizes the device"),
+         "vds": d(NUM, "|vds| (default half the supply)"), "vbs": d(NUM, "0 or negative (reverse bias)"),
+         "corner": d(STR, "tt (default), ss, ff, sf, fs"), "temp_c": NUM, "w_finger_um": d(NUM, "default 5")},
+        [], bg=False)),
+    "measure_waveform": (native("measure_waveform", 180), S(
+        "Measure a simulated waveform (raw, CSV, wrdata, Xyce .prn) without writing a script. kind: ac (gain, "
+        "f-3dB, unity gain, phase and gain margin), step (rise, slew, overshoot, settling), osc (frequency, "
+        "jitter, duty), spectrum (SNDR, ENOB, SFDR, THD), noise (integrated and spot), delay (between two "
+        "signals), stats.",
+        {"file": STR, "kind": d(STR, "ac, step, osc, spectrum, noise, delay or stats"),
+         "signal": d(STR, "vector or expression, e.g. v(out) or v(outp)-v(outn)"),
+         "plot": d(STR, "raw plot: index or name part"), "ref": d(STR, "divide by this signal, e.g. v(in)"),
+         "window": d(NUMS, "[start, stop] on the x axis"),
+         "inverting": d(BOOL, "ac: remove 180 deg (default: detected)"),
+         "phase": d(STR, "ac on a table: phase column in deg (signal in dB)"),
+         "imag": d(STR, "ac on a table: imaginary column (signal = real part)"),
+         "input": d(STR, "step: input signal, times count from its 50 % point"),
+         "t0": d(NUM, "step: start time instead of input"), "tol_pct": d(NUM, "step: settling band (default 1)"),
+         "initial": NUM, "final": NUM, "threshold": d(NUM, "osc/delay: level (default mid swing)"),
+         "min_pp": d(NUM, "osc: smallest swing that counts (default 1m)"),
+         "fs": d(NUM, "spectrum: sample rate of the converter"), "fundamental": NUM,
+         "band": d(NUMS, "spectrum/noise: [low, high] Hz"), "harmonics": d(INT, "default 9"),
+         "freq": d(NUMS, "noise: spot frequencies"), "squared": d(BOOL, "noise: data is V^2/Hz"), "unit": STR,
+         "to": d(STR, "delay: second signal"), "edge": d(STR, "delay: rise or fall of signal"),
+         "to_edge": STR, "threshold_to": NUM}, ["file", "kind"], bg=False)),
+    "xyce_run": (native("xyce_run", 600), S(
+        "Run a Xyce netlist (dot-line analyses, no .control block) and return errors, .measure results, "
+        "output files and solver statistics; loads the PSP103 plugins for IHP. Use it to cross-check ngspice, "
+        "for harmonic balance and for large circuits.",
+        {"netlist": STR, "netlist_text": STR, "plugins": d(STRS, "Xyce plugin .so files (at most 2)"),
+         "raw": d(BOOL, "write <netlist>.raw (default: when there is no .print)"),
+         "hspice": d(BOOL, "-hspice-ext all"), "log": STR}, [])),
+    "veriloga_compile": (native("veriloga_compile", 600), S(
+        "Compile a Verilog-A model with OpenVAF to an .osdi library, list its ports and parameters and check "
+        "that ngspice loads it. Returns compiler errors with file and line.",
+        {"file": d(STR, ".va file"), "output": d(STR, ".osdi (default next to the source)"),
+         "include_dirs": STRS, "defines": STRS, "load_test": d(BOOL, "default true")}, ["file"], bg=False)),
+    "klayout_lvs": (native("klayout_lvs", 1200), S(
+        "LVS with the PDK's own KLayout deck (all six PDKs): layout against a schematic netlist. Returns MATCH "
+        "or MISMATCH with the differing nets, devices and parameters, and swapped or missing pin labels. The "
+        "foundry-style second opinion to netgen_lvs; the main LVS for IHP, gf180, ics55 and asap7.",
+        {"layout": d(STR, ".gds/.oas (or .mag)"), "schematic": d(STR, "netlist (xschem_netlist lvs=true)"),
+         "cell": STR, "schematic_cell": STR, "check_taps": d(BOOL, "IHP: also compare substrate/well taps"),
+         "options": d(OBJ, "extra deck options, name: value"), "run_dir": STR,
+         "max_items": d(INT, "differences shown (default 12)")}, ["layout", "schematic"])),
+    "gds_diff": (native("gds_diff", 300), S(
+        "Geometric XOR of two layouts per layer, with pin label differences: confirm what an edit changed, or "
+        "that two GDS files are identical.",
+        {"layout_a": STR, "layout_b": STR, "cell": STR, "cell_b": d(STR, "cell name in layout_b if different"),
+         "layers": d(STRS, "only these layers"), "tolerance_um": d(NUM, "ignore slivers narrower than this"),
+         "max_boxes": INT, "max_layers": INT, "output": d(STR, "GDS file for the XOR shapes")},
+        ["layout_a", "layout_b"], bg=False)),
+    "gdscheck_drc": (native("gdscheck_drc", 900), S(
+        "DRC with gdscheck, a fast independent engine (IHP, gf180; no sky130 deck). Use it in the edit loop and "
+        "as a second opinion; sign off with klayout_drc.",
+        {"layout": STR, "cell": STR, "suite": d(STR, "rule suite (default core)"), "decks": STRS, "threads": INT,
+         "run_dir": STR, "max_boxes": INT, "max_rules": INT}, ["layout"])),
+    "kpex_extract": (native("kpex_extract", 900), S(
+        "Parasitic extraction with KLayout-PEX: 2.5D engine (fast), magic, or the FasterCap 3D field solver for "
+        "small cells. Returns the netlist, total C per net and the largest couplings. Cross-check for "
+        "magic_extract.",
+        {"layout": STR, "schematic": d(STR, "netlist for the LVS step"), "cell": STR,
+         "engine": d(STR, "2.5D (default), magic, fastercap"), "mode": d(STR, "CC (default), C, RC, R"),
+         "substrate_net": STR, "ground_nets": STRS, "blackbox": d(BOOL, "default true"), "threads": INT,
+         "top": INT, "run_dir": STR}, ["layout"])),
+    "gds_fill": (native("gds_fill", 900), S(
+        "Add density fill to a finished chip or block (IHP, gf180) and report metal density per layer before "
+        "and after. Writes a new GDS; run DRC again on it.",
+        {"layout": STR, "cell": STR, "output": STR, "margin_um": NUM, "config": STR}, ["layout"])),
+    "erc_check": (native("erc_check", 300), S(
+        "Static electrical rule check of a transistor netlist with CVC: floating gates, supply shorts through "
+        "devices, wrong bulk ties, overvoltage, missing level shifters. Seconds, no simulation.",
+        {"netlist": d(STR, "netlist with .subckt (xschem_netlist lvs=true)"), "cell": STR,
+         "power": d(OBJ, "supply nets and voltages, e.g. {\"VDD\": 1.8, \"VSS\": 0}"),
+         "inputs": {"description": "input nets: list, or {net: supply it swings to}"}, "run_dir": STR,
+         "max_items": INT}, ["netlist"], bg=False)),
+    "macro_export": (native("macro_export", 600), S(
+        "Turn an analog block into a macro for LibreLane: LEF, black-box Verilog, stub liberty and the config "
+        "snippet, with checks of pin layers, supply straps and size.",
+        {"layout": STR, "cell": STR, "schematic": d(STR, "netlist giving the pin order"),
+         "pins": {"description": "pin list, or {name: input|output|inout}"}, "power": STRS, "ground": STRS,
+         "output": d(STR, "output folder")}, ["layout"], bg=False)),
+    "sta_run": (native("sta_run", 900), S(
+        "Static timing sign-off with OpenSTA at several corners: setup/hold slack, violations, fmax, worst paths "
+        "with their slowest cells, max slew/cap/fanout. Takes a gate netlist with an SDC (or clock_port + period) "
+        "and optional SPEF, or a finished LibreLane run_dir. Says INVALID when nothing was constrained.",
+        {"netlist": d(STRS, "gate-level Verilog"), "run_dir": d(STR, "LibreLane run or design folder instead of netlist"),
+         "top": STR, "sdc": STR, "clock_port": d(STR, "without an SDC: clock input port"), "clock_period_ns": NUM,
+         "io_delay_ns": d(NUM, "default 20 % of the period"),
+         "spef": {"description": "SPEF file, LibreLane final/spef folder, or {corner: file}"},
+         "corners": d(STRS, "liberty name parts or .lib files (default typical, slow, fast)"), "macro_libs": STRS,
+         "paths": d(INT, "worst paths listed (default 3)"), "output_dir": STR}, [])),
+    "fpga_build": (native("fpga_build", 900), S(
+        "Prototype RTL on an FPGA: Yosys + nextpnr + bitstream for Lattice iCE40 or ECP5. Reports fit, fmax, "
+        "critical path with RTL lines, latches and unconstrained pins.",
+        {"files": STRS, "top": STR, "family": d(STR, "ice40 (default) or ecp5"),
+         "device": d(STR, "up5k (default), hx8k, ... / 25k (default), 85k, um5g-85k, ..."), "package": STR,
+         "constraints": d(STR, ".pcf (ice40) or .lpf (ecp5) pin file"), "freq_mhz": d(NUM, "target clock (default 12)"),
+         "seed": INT, "speed": INT, "defines": STRS, "include_dirs": STRS, "sv": BOOL, "output_dir": STR},
+        ["files", "top"])),
+    "sparam_report": (native("sparam_report", 120), S(
+        "Check and plot a Touchstone file: passivity, reciprocity, S at chosen frequencies, return loss "
+        "bandwidth, amplifier stability (K, mu, MAG), and L, Q and self-resonance of an inductor.",
+        {"file": d(STR, ".sNp file"), "freqs_ghz": NUMS, "return_loss_db": d(NUM, "default 10"),
+         "inductor": d(BOOL, "force or hide the inductor view (default automatic)"), "xlog": BOOL,
+         "output": d(STR, "PNG path")}, ["file"], bg=False)),
+    "fit_lumped": (native("fit_lumped", 600), S(
+        "Turn S-parameters (.sNp from EM or measurement) into a SPICE subcircuit, re-simulate it in ngspice and "
+        "report the error against the data. Use it to bring an inductor, balun or line into a circuit simulation.",
+        {"file": STR, "structure": d(STR, "universal (default), inductor-pi, inductor-wideband, inductor-ct, "
+                                          "mim-cap, tline-rlgc, wilkinson, wilkinson-inphase, balun, branchline"),
+         "order": d(INT, "universal: model order (default automatic)"), "fmin_ghz": NUM, "fmax_ghz": NUM,
+         "fext_ghz": d(NUM, "structure modes: extraction frequency"), "max_error": d(NUM, "limit on |dS| (default 0.03)"),
+         "output": d(STR, ".spice file")}, ["file"], bg=False)),
+    "inductance_extract": (native("inductance_extract", 600), S(
+        "R, L, Q over frequency and mutual coupling of conductors with FastHenry: a wire or square spiral given "
+        "by its dimensions (compared with textbook formulas), or your own .inp file. No substrate or capacitance.",
+        {"file": d(STR, "FastHenry .inp"), "shape": d(STR, "wire or spiral"), "length_um": NUM, "width_um": NUM,
+         "thickness_um": NUM, "turns": NUM, "spacing_um": NUM, "outer_um": NUM,
+         "sigma": d(NUM, "S/m (default 5.8e7, copper)"), "rsheet_mohm": d(NUM, "sheet resistance instead of sigma"),
+         "fmin_ghz": d(NUM, "default 0.1"), "fmax_ghz": d(NUM, "default 20"), "points_per_decade": INT,
+         "output_dir": STR}, [])),
+    "capacitance_extract": (native("capacitance_extract", 900), S(
+        "3D capacitance matrix of conductors with FasterCap, from boxes in um or a panel file. Returns the "
+        "pairwise capacitances and a SPICE netlist of them. For shields, fringe caps and checking 2.5D extraction.",
+        {"conductors": d(OBJ, "{name: [[x1,y1,z1,x2,y2,z2], ...]} in um"), "eps_r": d(NUM, "uniform dielectric (default 1)"),
+         "file": d(STR, "FasterCap .lst/.qui/.geo"), "unit": d(STR, "coordinates of file: m (default), mm, um, nm"),
+         "accuracy": d(NUM, "relative error target (default 0.01)"),
+         "galerkin": d(BOOL, "Galerkin scheme (default false: unreliable on thin gaps)"), "output_dir": STR}, [])),
+    "riscv_run": (native("riscv_run", 60), S(
+        "Compile bare-metal C or assembly for RISC-V and run it on the spike simulator (printf, exit code, "
+        "crash cause with source line), or mode=hex: write a $readmemh image for your own CPU testbench.",
+        {"files": STRS, "mode": d(STR, "run (default) or hex"), "march": d(STR, "default rv32im"), "mabi": STR,
+         "optimize": d(STR, "default -O2"), "defines": STRS, "include_dirs": STRS, "cflags": STRS,
+         "linker_script": STR, "origin": d(STR, "hex: start address (default 0)"), "ram_kb": INT,
+         "word_bits": d(INT, "hex: word width (default 32)"), "output_dir": STR}, ["files"], bg=False)),
+    # verification
+    "formal_verify": (native("formal_verify", 420), S(
+        "Prove or refute the assert/assume/cover statements of an RTL design with SymbiYosys. Returns PROVEN or "
+        "FAILED per property with file:line, a counterexample table and its VCD, and warns about assertions that "
+        "pass only because their condition never happens. Says so when there was nothing to prove.",
+        {"files": d(STRS, "Verilog/SystemVerilog/VHDL files or globs with the properties (FORMAL is defined)"),
+         "top": STR, "mode": d(STR, "bmc (default: bugs within depth cycles), prove (for all time), cover (reachable?)"),
+         "depth": d(INT, "cycles, default 20"), "engine": d(STRS, "SymbiYosys engines, default chosen by mode"),
+         "signals": d(STRS, "signals to show in the counterexample"), "parameters": OBJ, "defines": STRS,
+         "include_dirs": STRS, "frontend": d(STR, "verilog or slang (default: tries both)"),
+         "multiclock": d(BOOL, "default: detected"), "vacuity_check": BOOL, "max_traces": INT, "trace_steps": INT,
+         "std": d(STR, "VHDL standard"), "run_dir": STR}, ["files", "top"])),
+    "equiv_check": (native("equiv_check", 420), S(
+        "Formal equivalence of two versions of a design (RTL against synthesized or routed netlist, or two RTL "
+        "versions). Matches registers, proves next state and outputs, then checks remaining differences from reset "
+        "and shows a counterexample. Verdict: EQUIVALENT, NOT EQUIVALENT or UNPROVEN.",
+        {"gold": d(STRS, "reference files"), "gate": d(STRS, "files of the other version"), "top": STR,
+         "gate_top": d(STR, "top of the second design if its name differs"),
+         "liberty": d(STRS, "cell library of a netlist (default: the PDK's)"),
+         "reset": d(STR, "'<port>=<active level>', e.g. rst_n=0 (default: detected)"), "reset_cycles": INT,
+         "depth": d(INT, "cycles searched for a counterexample, default 20"), "parameters": OBJ, "defines": STRS,
+         "include_dirs": STRS, "frontend": STR, "std": d(STR, "VHDL standard"), "run_dir": STR},
+        ["gold", "gate", "top"])),
+    "cdc_check": (native("cdc_check", 420), S(
+        "Clock-domain-crossing check of RTL: clock domains, every register-to-register crossing, and whether it is "
+        "synchronized (2-FF, Gray code, reset synchronizer, enable or mux qualified) or unsafe, with file:line.",
+        {"files": STRS, "top": STR,
+         "clocks": d(STRS, "clocks that are synchronous to each other, e.g. ['clk=clk_div2']; others count as asynchronous"),
+         "constraints": d(STR, "OpenCDC constraints file"), "second_opinion": d(BOOL, "also run OpenCDC (default true)"),
+         "parameters": OBJ, "defines": STRS, "include_dirs": STRS, "frontend": STR, "max_rows": INT, "run_dir": STR},
+        ["files", "top"])),
+    "sv_lint": (native("sv_lint", 150), S(
+        "Strict SystemVerilog lint with slang (full elaboration, IEEE 1800) and verible (rules and style), grouped by "
+        "rule. A second opinion next to verilog_lint. format=true also reformats the files in place.",
+        {"files": STRS, "top": STR, "waive": d(STRS, "rule names to hide"), "defines": STRS, "include_dirs": STRS,
+         "format": d(BOOL, "rewrite the files with verible-verilog-format"), "max_per_rule": INT, "extra_args": STRS},
+        ["files"], bg=False)),
+    "cocotb_run": (native("cocotb_run", 660), S(
+        "Run cocotb (Python) testbenches without a Makefile on Icarus, Verilator, GHDL or NVC. Returns the verdict and "
+        "simulated time per test, the failing assertion with its line, the random seed, and waveforms on request.",
+        {"files": d(STRS, "HDL sources (all Verilog or all VHDL)"), "top": d(STR, "HDL top module"),
+         "test_module": d(STRS, "Python file(s) with the @cocotb.test() functions"),
+         "testcase": d(STRS, "run only these tests"), "simulator": d(STR, "icarus (default), verilator, ghdl, nvc"),
+         "waves": BOOL, "seed": INT, "parameters": OBJ, "defines": STRS, "include_dirs": STRS, "plusargs": STRS,
+         "build_args": STRS, "std": d(STR, "VHDL standard"), "run_dir": STR}, ["files", "top", "test_module"])),
+    "vhdl_sim": (native("vhdl_sim", 360), S(
+        "Analyse, elaborate and run a VHDL testbench with GHDL or NVC (compile order found automatically). Returns "
+        "PASS/FAIL from the assert/report messages with time and line, and a VCD. Says so if nothing was asserted.",
+        {"files": STRS, "top": d(STR, "testbench entity"), "simulator": d(STR, "ghdl (default) or nvc"),
+         "std": d(STR, "93, 02, 08 (default), 19"), "stop_time": d(STR, "e.g. 10us; needed if the clock never stops"),
+         "parameters": d(OBJ, "generics"), "waves": BOOL, "max_messages": INT, "run_dir": STR}, ["files", "top"])),
+    "hdl_convert": (native("hdl_convert", 360), S(
+        "Convert SystemVerilog (sv2v or slang), VHDL (GHDL synthesis) or Veryl to plain Verilog-2005 for tools that "
+        "read nothing else; checks that the result compiles and lists its modules and ports.",
+        {"files": STRS, "top": STR, "output": STR, "engine": d(STR, "sv2v, slang or ghdl (default: by file type)"),
+         "parameters": OBJ, "defines": STRS, "include_dirs": STRS, "std": d(STR, "VHDL standard")}, ["files"])),
+    "coverage_report": (native("coverage_report", 660), S(
+        "Run a Verilog testbench with Verilator and report line, branch, expression and toggle coverage per file, "
+        "with the source lines never executed and the signals that never toggled.",
+        {"files": STRS, "top": d(STR, "testbench module; it must end with $finish"), "parameters": OBJ, "defines": STRS,
+         "include_dirs": STRS, "plusargs": STRS, "include_testbench": BOOL, "timescale": STR, "max_lines": INT,
+         "extra_args": STRS, "run_dir": STR}, ["files", "top"])),
 }
 for _n, (_f, _spec) in NATIVE_TOOLS.items():
     TOOLS[_n] = (_f, _spec)
 
-INSTRUCTIONS = (
-    "Shell access to an IIC-OSIC-TOOLS container: open-source analog, digital and mixed-signal IC "
-    "design (xschem, ngspice, Xyce, magic, KLayout, netgen, LibreLane/OpenROAD, Yosys, Verilator, "
-    "Icarus, cocotb) with open PDKs (sky130A, gf180mcuD, ihp-sg13g2, ihp-sg13cmos5l, ics55, asap7). "
-    "Call environment first. Pass pdk= to select a PDK per call. Prefer the native tools (xschem_netlist, "
-    "ngspice_run, plot_waveforms, magic_drc, magic_extract, netgen_lvs, klayout_drc, layout_render, "
-    "verilog_sim, yosys_synth, librelane_run/report, ...) over hand-written scripts: they return parsed "
-    "results and pictures. Use run_command for anything else and start_job (or background=true) for "
-    "runs longer than ~2 minutes. Designs persist in /foss/designs (the host's designs folder).")
+INSTRUCTIONS = """\
+Access to an IIC-OSIC-TOOLS container: more than 100 open-source programs for analog, digital, mixed-signal and RF IC \
+design, and open PDKs (sky130A, gf180mcuD, ihp-sg13g2, ihp-sg13cmos5l, ics55, asap7).
+
+Start: call environment once. Pass pdk= on every call that depends on the PDK. pdk_info gives tested model includes, \
+device names, cells and layers: use it instead of guessing. tool_guide(query=...) says which installed program fits a \
+task, with a tested command line.
+
+Prefer the native tools to hand-written scripts: they run the program in batch mode and return checked, parsed results \
+and pictures. Typical chains:
+- Analog: gmid_lookup (size) > xschem_netlist > ngspice_run or xyce_run > op_report (saturation, headroom) > \
+measure_waveform (gain, GBW, PM, noise, THD, settling) > plot_waveforms.
+- Layout: layout_render > klayout_drc, magic_drc > klayout_lvs (IHP, gf180) or magic_extract + netgen_lvs > \
+parasitic_report, kpex_extract > ngspice_run on the extracted netlist. gds_diff shows what an edit changed; \
+macro_export packs a block for LibreLane.
+- Digital: verilog_lint, sv_lint > verilog_sim, cocotb_run or vhdl_sim > coverage_report, formal_verify, cdc_check > \
+yosys_synth > equiv_check > librelane_run > librelane_report, sta_run. fpga_build for a prototype.
+- RF: sparam_report, fit_lumped, inductance_extract, capacitance_extract.
+
+A verdict such as NOTHING WAS PROVEN, INVALID, UNPROVEN or NOT CONVERGED means there is no result: fix the setup, do \
+not report it as a pass.
+
+run_command covers everything else. Runs longer than ~2 minutes: start_job, or background=true on a native tool, then \
+job_status. Do other work meanwhile. Designs persist in /foss/designs (the host's designs folder).
+"""
 
 
 # ---------------------------------------------------------------- JSON-RPC over stdio

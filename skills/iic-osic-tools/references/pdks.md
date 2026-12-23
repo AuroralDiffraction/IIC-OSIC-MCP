@@ -5,6 +5,9 @@ All under `$PDK_ROOT=/foss/pdks`. Select with `pdk=` on a tool call or
 not meaningful). The MOSFET operating points below were simulated in ngspice 43 in the container with
 exactly these lines (VGS ≈ 2/3 VDD, VDS = VDD, W = 1 µm, minimum L).
 
+`pdk_info(pdk=…)` reads the same facts from the installed PDK (`what=` overview, devices, cells, layers,
+sections; `find=` filters), so use it for anything not listed here.
+
 ## sky130A (SkyWater 130 nm, Apache-2.0)
 ```spice
 .lib $PDK_ROOT/sky130A/libs.tech/ngspice/sky130.lib.spice tt      ; tt ss ff sf fs (+ ll hh … for R/C)
@@ -70,6 +73,7 @@ xschem symbols, LibreLane configs for `asap7sc7p5t` (+ `_lvt`, `_slvt`). No magi
 Licence BSD-3-Clause (BSIM-CMG ECL-2.0); the Calibre decks are not redistributable and not included.
 
 ## Quick lookups
+`pdk_info` covers most of these; by hand:
 ```bash
 ls $PDK_ROOT                                     # installed PDKs
 cat $PDK_ROOT/versions.txt                       # tool versions recorded in the image

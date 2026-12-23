@@ -14,6 +14,9 @@ multi-corner timing closure, gate-level simulation, report) use the **iic-osic-d
 ```
 
 ## 1. RTL simulation and lint
+Native tools: `verilog_lint`, `sv_lint`, `cdc_check`, `verilog_sim`, `cocotb_run`, `vhdl_sim`,
+`coverage_report`, `formal_verify` (arguments in `native-tools.md`). The commands behind them, for cases
+they don't cover:
 ```bash
 iverilog -g2012 -o sim.vvp tb/tb_top.v src/top.v && vvp sim.vvp      # $dumpfile/$dumpvars → .vcd
 verilator --lint-only -Wall src/top.v
@@ -58,6 +61,8 @@ librelane --manual-pdk --pdk "$PDK" --pdk-root "$PDK_ROOT" config.json
 `spef`, `sdf`, `spice`, `render/<top>.png` (KLayout render: show it with `view_image`),
 `metrics.json`/`metrics.csv` (~350 values). Per-step folders `NN-<tool>-<step>/` hold logs and reports;
 `flow.log`, `warning.log`, `error.log` at the run root.
+`librelane_report` digests them; `sta_run(run_dir=…)` lists the worst paths with their slowest cells;
+`equiv_check(gold=[RTL], gate=[final/nl/<top>.nl.v], top=…)` proves the final netlist against the RTL.
 
 Key metrics to report:
 ```bash

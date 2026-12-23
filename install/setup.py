@@ -33,8 +33,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SERVER_SRC = REPO / "server" / "iic_osic_mcp.py"
-HELPER_SRC = REPO / "server" / "eda_helper.py"  # container half of the native EDA tools
-SERVER_FILES = [SERVER_SRC, HELPER_SRC]
+# the server, the container half of the native EDA tools and the catalog behind tool_guide
+SERVER_FILES = [SERVER_SRC, *sorted((REPO / "server").glob("eda_*.py")), REPO / "server" / "tool_catalog.json"]
 SKILLS_DIR = REPO / "skills"
 SERVER_KEY = "iic-osic-tools"
 IMAGE = "hpretl/iic-osic-tools"
@@ -591,7 +591,7 @@ def package_skill(skill_dir, out, server):
                 z.write(p, Path(skill_dir.name) / p.relative_to(skill_dir))
                 n += 1
         if skill_dir.name == "iic-osic-tools" and server.exists():  # ship the server with the core skill
-            for f in (server, server.parent / "eda_helper.py"):
+            for f in SERVER_FILES:
                 if f.exists():
                     z.write(f, Path(skill_dir.name) / "scripts" / f.name)
                     n += 1

@@ -1,5 +1,27 @@
 # Changelog
 
+## 3.1.0 (2026-12-23): 29 more native tools and a catalog of the image
+- Orientation: `tool_guide` searches a catalog of the programs installed in IIC-OSIC-TOOLS 2026.11, with command lines
+  that were run in the container and the pitfalls found; `pdk_info` reads model includes, devices, cells, layers and
+  corners from the installed PDK.
+- Analog: `gmid_lookup`, `op_report`, `measure_waveform`, `xyce_run`, `veriloga_compile`.
+- Layout: `klayout_lvs` (all six PDKs), `gdscheck_drc`, `kpex_extract`, `erc_check`, `gds_diff`, `gds_fill`,
+  `macro_export`.
+- Digital: `sv_lint`, `cocotb_run`, `vhdl_sim`, `coverage_report`, `formal_verify`, `equiv_check`, `cdc_check`,
+  `hdl_convert`, `sta_run`, `fpga_build`, `riscv_run`.
+- RF: `sparam_report`, `fit_lumped`, `inductance_extract`, `capacitance_extract`.
+- The checks say when they checked nothing (no assertion, no constraint, no converged result) instead of passing.
+- The container half is split into `server/eda_*.py`; the server copies them to `/tmp/iic_mcp/eda_<hash>/`. The
+  installer, `package_skill.py` and the plugin ship all of them and `tool_catalog.json`.
+- `parasitic_report`: a misspelled net or a netlist without parasitics is an error now; both used to end in
+  "all listed pairs within tolerance". It also reads KLayout-PEX netlists.
+- `layout_render`: the layer filter works with layer names on gf180mcu. The server's instructions name the usual
+  tool chains.
+- Behaviour found while testing: the IHP KLayout LVS deck silently drops circuits with `X` device calls; the sky130
+  deck matches swapped pin labels; the FasterCap Galerkin scheme is unreliable on thin gaps; OpenSTA exits normally
+  when nothing is constrained; ngspice starts 8 threads per process in this image.
+- `tests/test_native_tools.py`: live tests through the real MCP server, a good and a broken input for most tools.
+
 ## 3.0.0 (2026-12-15): native EDA tools
 - MCP server 3.0.0 with 16 native tools, so agents call the EDA programs directly instead of writing
   wrapper scripts: `xschem_netlist`, `xschem_export`, `ngspice_run`, `plot_waveforms`, `magic_drc`,

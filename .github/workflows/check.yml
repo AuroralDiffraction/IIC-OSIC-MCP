@@ -9,10 +9,10 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile all Python
-        run: python -m compileall -q server skills install
+        run: python -m compileall -q server skills install tests
       - name: Validate JSON
         run: |
-          for f in .claude-plugin/*.json .mcp.json $(find skills -name '*.json' ! -name '*.template.json'); do python -m json.tool "$f" > /dev/null || exit 1; done
+          for f in .claude-plugin/*.json .mcp.json server/*.json $(find skills -name '*.json' ! -name '*.template.json'); do python -m json.tool "$f" > /dev/null || exit 1; done
       - name: Shell syntax
         run: |
           for f in install/install.sh $(find skills -name '*.sh'); do bash -n "$f" || exit 1; done
@@ -46,14 +46,28 @@ jobs:
             | python server/iic_osic_mcp.py > out.jsonl
           for t in environment run_command start_job job_status stop_job write_file read_file view_image launch_gui screenshot \
                    xschem_netlist xschem_export ngspice_run plot_waveforms magic_drc magic_extract netgen_lvs parasitic_report \
-                   klayout_drc layout_render layout_info verilog_lint verilog_sim yosys_synth librelane_run librelane_report; do
+                   klayout_drc layout_render layout_info verilog_lint verilog_sim yosys_synth librelane_run librelane_report \
+                   tool_guide pdk_info op_report gmid_lookup measure_waveform xyce_run veriloga_compile klayout_lvs gds_diff \
+                   gdscheck_drc kpex_extract gds_fill erc_check macro_export sta_run fpga_build sparam_report fit_lumped \
+                   inductance_extract capacitance_extract riscv_run formal_verify equiv_check cdc_check sv_lint cocotb_run \
+                   vhdl_sim hdl_convert coverage_report; do
             grep -q "\"$t\"" out.jsonl || { echo "missing $t"; exit 1; }; done
       - name: Container helper (offline parts)
         run: |
           printf '* pex\nC0 outp 0 1.00f\nC1 outn 0 1.02f\nC2 outp clk 0.30f\nR0 outp.n1 outp.n2 12.5\n' > /tmp/p.spice
           python server/eda_helper.py parasitic_report "$(printf '%s' '{"netlist":"/tmp/p.spice","pairs":[["outp","outn"]]}' | base64 -w0)" --text | tee /tmp/p.txt
           grep -q "ASYMMETRIC" /tmp/p.txt
-          python server/eda_helper.py nosuchtool x 2>/dev/null; test $? -eq 2
+          rc=0; python server/eda_helper.py nosuchtool x 2>/tmp/err.txt || rc=$?; test "$rc" -eq 2   # bash -e: capture, do not abort
+          # every native tool of the server has its container half, and the modules import with the standard library only
+          python - <<'PY'
+          import sys
+          sys.path.insert(0, "server")
+          import iic_osic_mcp as m
+          err = open("/tmp/err.txt").read()
+          missing = [t for t in m.NATIVE_TOOLS if t not in err and t != "librelane_run"]
+          assert not missing, missing
+          assert len(m.INSTRUCTIONS) < 4096
+          PY
       - name: Installer dry run
         run: |
           python install/setup.py --dry-run --no-container --client none
