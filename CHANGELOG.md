@@ -4,6 +4,9 @@
 - `study_update` answers with the known points judged by the new specs. It used to print the old verdict above the new table,
   and `sim_wait` with `until="specs_met"` could return on it.
 - Result tables with more than 14 metrics name the ones they leave out.
+- `launch_gui` opens Qt programs such as KLayout on the container's X display when WSLg sets `WAYLAND_DISPLAY`. They went to the
+  Wayland desktop, and `screenshot` was black.
+- `tests/test_search.py` runs one math thread per worker: 22 s instead of more than 10 minutes on 28 cores.
 
 ## 3.2.0 (2026-12-23): background simulations and automatic sizing
 - A simulation manager in the container: `sim_submit` queues any number of runs (parameter sets, corners) and returns at

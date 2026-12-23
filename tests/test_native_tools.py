@@ -77,6 +77,18 @@ def run_case(m, c):
     return not why, "; ".join(why) + "\n" + text if why else text, time.time() - t0
 
 
+def gui_case(m):
+    """launch_gui must open its window on the X display that screenshot captures, not on the host's Wayland desktop."""
+    t0, name = time.time(), f"gui_{os.getpid()}.gds"
+    m.call("run_command", command=f"cp nand.gds {name}", workdir=W)
+    text, err, _ = m.call("launch_gui", command=f"exec timeout 60 klayout -e {name}", workdir=W, pdk="ihp-sg13g2")
+    if not err:
+        text, _, _ = m.call("run_command", command=f"for i in $(seq 40); do xwininfo -root -tree | grep -F {name} && break; "
+                            f"sleep 0.5; done; pkill -f '[k]layout -e {name}'", workdir=W)
+    ok = not err and f"{name} [" in text
+    return ok, text if ok else "no KLayout window on the X display\n" + text, time.time() - t0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-k", default="", help="run only cases whose tool name or arguments match this regex")
@@ -97,11 +109,18 @@ def main():
             print(f"{'ok  ' if ok else 'FAIL'} {c[0]:18s} {dt:6.1f} s  {brief}")
             if a.v or not ok:
                 print("      " + info[:3500].replace("\n", "\n      "))
+    total = len(todo)
+    if re.search(a.k, "launch_gui"):
+        ok, info, dt = gui_case(m)
+        total, bad = total + 1, bad + (not ok)
+        print(f"{'ok  ' if ok else 'FAIL'} {'launch_gui':18s} {dt:6.1f} s  window on the X display")
+        if a.v or not ok:
+            print("      " + info[:3500].replace("\n", "\n      "))
     known = {t["name"] for t in m.rpc("tools/list")["tools"]}
     unknown = {c[0] for c in CASES} - known
     if unknown:
         sys.exit(f"cases for tools the server does not list: {sorted(unknown)}")
-    print(f"{len(todo) - bad} of {len(todo)} cases passed")
+    print(f"{total - bad} of {total} cases passed")
     sys.exit(1 if bad else 0)
 
 

@@ -5,12 +5,15 @@
     docker exec <container> python3 /tmp/test_search.py
 """
 import math
+import os
 import random
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+# as the simulation manager does; must be set before numpy loads. Otherwise every worker process starts a thread per core
+os.environ.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent / "server")]
 from eda_sim_opt import Score, Search, Space  # noqa: E402
 

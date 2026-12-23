@@ -420,7 +420,8 @@ def tool_launch_gui(args):
     workdir = args.get("workdir") or WORKDIR
     c = find_container()
     note = ensure_display(c)
-    script = pdk_prefix(args.get("pdk"), args.get("std_cell_library")) + command
+    # with WSLg the container has WAYLAND_DISPLAY set, and Qt programs would open on the host's desktop instead of DISPLAY
+    script = "unset WAYLAND_DISPLAY; " + pdk_prefix(args.get("pdk"), args.get("std_cell_library")) + command
     r = run(exec_args(c, workdir, "-d") + ["bash", "-lc", script], 30)
     if r.returncode != 0:
         raise ToolError("Failed to start: " + dec(r.stderr).strip())
