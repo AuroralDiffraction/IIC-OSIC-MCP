@@ -69,7 +69,7 @@ import time
 import uuid
 
 SERVER_NAME = "iic-osic-tools"
-SERVER_VERSION = "3.2.0"
+SERVER_VERSION = "3.2.1"
 DOCKER = os.environ.get("IIC_DOCKER", "docker")
 MATCH = os.environ.get("IIC_MATCH", "iic-osic-tools").lower()
 DEFAULT_PDK = os.environ.get("IIC_PDK", "").strip()
