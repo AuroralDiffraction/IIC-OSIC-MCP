@@ -17,7 +17,7 @@
 
 An MCP server and agent skills that connect an AI assistant directly to the
 [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) container (a ready-made Docker image,
-maintained by the Institute for Integrated Circuits at JKU Linz, that bundles the open-source IC design
+by the Institute for Integrated Circuits and Quantum Computing at JKU Linz, that bundles the open-source IC design
 tools together with the open PDKs, so the whole chip-design tool chain runs from one container on
 Windows, macOS or Linux, with a VNC desktop and your designs folder mounted inside). The agent can
 then run **agentic, full-workflow analog, digital and mixed-signal IC design** on open-source tools
@@ -33,20 +33,16 @@ lays out and verifies cells (DRC, LVS, PEX), re-simulates post-layout, looks at 
 and writes up the results, all inside your own container. Any AI tool that speaks the
 [Model Context Protocol](https://modelcontextprotocol.io) over stdio can use it.
 
-```
-AI assistant / coding agent (any MCP client)
-   │  MCP: 53 native EDA tools  pdk_info · gmid_lookup · ngspice_run · op_report · measure_waveform
-   │       klayout_drc · klayout_lvs · magic_extract · parasitic_report · layout_render · macro_export
-   │       verilog_sim · cocotb_run · formal_verify · equiv_check · yosys_synth · librelane_run · sta_run …
-   │       sim_submit · sim_wait · study_start   background simulations, automatic sizing
-   │       shell + files       environment · run_command · start_job · job_status
-   │       write_file · read_file · view_image · launch_gui · screenshot
-   ▼
-server/iic_osic_mcp.py   stdio, Python standard library only; runs only docker ps / inspect / exec
-server/eda_*.py          copied into the container: drive each tool in batch mode, parse its output
-   ▼
-IIC-OSIC-TOOLS container   /foss/designs = your designs folder   /foss/pdks = open PDKs
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
+    <img src="docs/assets/architecture-light.svg" alt="An MCP client calls the server over stdio. Its tools, written for this project, run open-source EDA programs by other projects in the IIC-OSIC-TOOLS container through docker exec and return parsed results." width="100%">
+  </picture>
+</p>
+
+*A selection of the server's 63 MCP tools and the programs behind them. The MCP tools are this project's work: they run the
+programs, check and parse the output, and add analysis and automatic sizing. The EDA programs and PDKs are the work of
+their own projects, and IIC-OSIC-TOOLS packages them in one image: see [Credits](#credits).*
 
 ## Quick install
 
@@ -216,9 +212,9 @@ Projects live in `/foss/designs/<project>` (your designs folder), each with a RE
 
 ## The MCP server
 
-**Native EDA tools.** The agent calls the tools directly instead of writing wrapper scripts. Each
-one runs a program in batch mode in the container and returns a parsed digest, with a picture where
-one helps. All of them take `pdk=` and `workdir=`; the long ones take `background=true`.
+**Native EDA tools.** "Native" means that the agent calls them directly as MCP tools instead of writing
+wrapper scripts. They were written for this project. Most run one or more of the container's open-source
+programs (see [Credits](#credits)) in batch mode and return a parsed digest, with a picture where one helps. All of them take `pdk=` and `workdir=`; the long ones take `background=true`.
 
 | tool | what it returns |
 |---|---|
@@ -281,6 +277,33 @@ matching container. The agent never needs, and should never type, the VNC passwo
 The example skills and their report tooling are included as worked examples. Each design was taken
 through the whole flow and written up in an IEEE-style report by the AI agent.
 
+### Background simulations: sizing an amplifier while the agent works
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sim-daemon-dark.svg">
+    <img src="docs/assets/sim-daemon-light.svg" alt="Architecture of the simulation manager. Agents call it through docker exec and a connector, which finds or starts the manager. Its scheduler starts simulations while slots and memory last; its sizing search chooses the next sizes from the results. Every simulation is its own process and writes its result to disk, so results survive a stop of the manager, the container or the agent." width="100%">
+  </picture>
+</p>
+
+The agent hands a circuit, ranges and specs to the simulation manager and goes on with other work. The first call starts
+the manager. Every simulation is its own process and writes its own result, so finished work survives when the manager, the
+container or the agent's session stops.
+
+**A recorded session:** a five-transistor OTA in ihp-sg13g2, simulated with ngspice on 28 logical CPUs.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sim-daemon-results-dark.svg">
+    <img src="docs/assets/sim-daemon-results-light.svg" alt="A recorded session. Left: 45 corners run in 26 slots within 2.8 seconds, 44 pass and 1 misses a spec. Right: a sizing search over 240 designs, 42 of which meet the specs in all 4 corners." width="100%">
+  </picture>
+</p>
+
+- **Search (right):** 240 designs, 960 simulations, 21 s. 42 designs met the specs in all 4 corners given.
+- **Check (left):** the best design in 45 corners, back in 2.8 s. 44 passed. One that the search had not been given missed the
+  headroom spec, which is why a found design still needs this check.
+
+The calls, the netlist, the data and what happened next: [`docs/examples/sim-daemon`](docs/examples/sim-daemon/README.md).
+
 ### Digital: UART controller, RTL to GDS
 
 <img src="docs/examples/uart/uart_layout.jpg" align="right" width="230" alt="UART layout">
@@ -328,10 +351,35 @@ skills/iic-osic-tools/         generic skill (+ references: native tools, contai
 skills/iic-osic-sim-daemon/    background simulations and automatic sizing
 skills/iic-osic-analog-flow/   example analog flow (kits, report templates, reference designs)
 skills/iic-osic-digital-flow/  example digital flow (kit, report template, UART reference design)
-docs/examples/                 uart/, telescopic-ota/, folded-cascode-opamp/: walkthroughs and reports
-docs/assets/                   README banner (make_banner.py renders it from the UART layout)
+docs/examples/                 uart/, telescopic-ota/, folded-cascode-opamp/, sim-daemon/: walkthroughs and reports
+docs/assets/                   README banner and figures, with the scripts that draw them
 .claude-plugin/                Claude Code plugin + marketplace manifests
 ```
+
+## Credits
+**This project** wrote the MCP server and its 63 tools (`server/`), the simulation manager and the sizing search built
+on the libraries below, the installers, the skills and the example designs.
+
+**[IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS)** built the container image that all of this runs in. It is by
+Harald Pretl, Georg Zachl, Simon Dorrer and contributors, at the Institute for Integrated Circuits and Quantum Computing,
+JKU Linz. If you use it in your work, its authors ask you to cite it:
+[10.5281/zenodo.14387234](https://doi.org/10.5281/zenodo.14387234).
+
+**The programs that do the EDA work** belong to their own projects. The MCP tools run or import these:
+
+| area | projects |
+|---|---|
+| Schematic and simulation | [xschem](https://github.com/StefanSchippers/xschem), [ngspice](https://ngspice.sourceforge.io), [Xyce](https://github.com/Xyce/Xyce), [OpenVAF-reloaded](https://github.com/arpadbuermen/OpenVAF) |
+| Layout and verification | [magic](https://github.com/rtimothyedwards/magic), [netgen](https://github.com/rtimothyedwards/netgen), [KLayout](https://github.com/KLayout/klayout), [gdscheck](https://github.com/aesc-silicon/gdscheck), [gdsfill](https://github.com/aesc-silicon/gdsfill), [KPEX](https://github.com/iic-jku/kpex), [CVC](https://github.com/d-m-bailey/cvc) |
+| HDL simulation and checks | [Verilator](https://github.com/verilator/verilator), [Icarus Verilog](https://github.com/steveicarus/iverilog), [cocotb](https://github.com/cocotb/cocotb), [GHDL](https://github.com/ghdl/ghdl), [NVC](https://github.com/nickg/nvc), [slang](https://github.com/MikePopoloski/slang), [Verible](https://github.com/chipsalliance/verible), [sv2v](https://github.com/zachjs/sv2v), [Veryl](https://github.com/veryl-lang/veryl), [OpenCDC](https://github.com/Ayoubbelguellaoui/CDC) |
+| Synthesis, formal, implementation | [Yosys](https://github.com/YosysHQ/yosys) with [ABC](https://github.com/berkeley-abc/abc) and [yosys-slang](https://github.com/povik/yosys-slang), [SymbiYosys](https://github.com/YosysHQ/sby), [LibreLane](https://github.com/librelane/librelane), [OpenROAD](https://github.com/The-OpenROAD-Project/OpenROAD), [OpenSTA](https://github.com/parallaxsw/OpenSTA), [nextpnr](https://github.com/YosysHQ/nextpnr), [IceStorm](https://github.com/YosysHQ/icestorm), [Trellis](https://github.com/YosysHQ/prjtrellis) |
+| RF, extraction, RISC-V | [scikit-rf](https://github.com/scikit-rf/scikit-rf), [snp2le](https://github.com/iic-jku/snp2le), [FastHenry2](https://github.com/ediloren/FastHenry2), [FasterCap](https://github.com/iic-jku/FasterCap), [Spike](https://github.com/riscv-software-src/riscv-isa-sim), [RISC-V GNU toolchain](https://github.com/riscv/riscv-gnu-toolchain) |
+| Python libraries | [NumPy](https://github.com/numpy/numpy), [SciPy](https://github.com/scipy/scipy), [scikit-learn](https://github.com/scikit-learn/scikit-learn), [pycma](https://github.com/CMA-ES/pycma), [Matplotlib](https://github.com/matplotlib/matplotlib) |
+
+The image holds many more programs, listed in the
+[IIC-OSIC-TOOLS README](https://github.com/iic-jku/IIC-OSIC-TOOLS#3-installed-tools). The PDKs, with their models, cells and
+DRC and LVS decks, are also the work of others: see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). This project is independent and not endorsed by
+any of them.
 
 ## Licensing
 This repository is MIT-licensed (`LICENSE`). IIC-OSIC-TOOLS is Apache-2.0 (JKU Linz). It isn't

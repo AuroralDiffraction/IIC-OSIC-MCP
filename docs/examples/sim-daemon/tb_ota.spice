@@ -1,0 +1,32 @@
+* Five-transistor OTA with NMOS input in ihp-sg13g2: open loop (x1) and unity gain (x2) in one deck
+.lib cornerMOSlv.lib mos_tt
+.param vdd=1.2 ib=20u cl=1p
+.param w1=10u l1=0.5u w3=5u l3=0.5u w5=10u l5=0.5u
+
+.subckt ota inp inn out vdd vss ibias
+xm1 x   inp tail vss sg13_lv_nmos w={w1} l={l1} ng=2
+xm2 out inn tail vss sg13_lv_nmos w={w1} l={l1} ng=2
+xm3 x   x   vdd  vdd sg13_lv_pmos w={w3} l={l3} ng=1
+xm4 out x   vdd  vdd sg13_lv_pmos w={w3} l={l3} ng=1
+xm5 tail ibias vss vss sg13_lv_nmos w={w5} l={l5} ng=2
+xm6 ibias ibias vss vss sg13_lv_nmos w={w5} l={l5} ng=2
+.ends
+
+vdd vdd 0 {vdd}
+* open loop for AC, DC closed through a huge inductor
+vip ip 0 dc 0.7 ac 1
+i1 vdd nb1 {ib}
+x1 ip in out vdd 0 nb1 ota
+lfb out in 1g
+cfb in 0 1
+cl1 out 0 {cl}
+* unity gain for the step
+vs s 0 dc 0.65 pulse(0.65 0.75 20n 100p 100p 200n 400n)
+i2 vdd nb2 {ib}
+x2 s o2 o2 vdd 0 nb2 ota
+cl2 o2 0 {cl}
+
+.op
+.ac dec 20 10 10g
+.tran 0.2n 200n
+.end

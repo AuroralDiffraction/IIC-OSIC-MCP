@@ -16,8 +16,8 @@
 # IIC-OSIC-MCP
 
 一个 MCP 服务器和一组智能体技能（agent skills），把 AI 助手直接连接到
-[IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) 容器（这是由奥地利林茨大学 JKU 集成电路研究所
-维护的现成 Docker 镜像，把开源芯片设计工具和开源 PDK 打包在一起，让整套芯片设计工具链在 Windows、macOS
+[IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) 容器（这是由奥地利林茨约翰内斯·开普勒大学（JKU）集成电路与量子计算研究所
+制作的现成 Docker 镜像，把开源芯片设计工具和开源 PDK 打包在一起，让整套芯片设计工具链在 Windows、macOS
 或 Linux 上从一个容器里运行，自带 VNC 桌面，并把你的设计文件夹挂载进容器）。连接之后，智能体就能用开源工具和
 开源 PDK 完成 **智能体驱动的、全流程的模拟、数字和混合信号芯片设计**：
 
@@ -30,20 +30,15 @@
 （DRC、LVS、PEX），做后仿真，查看曲线和版图，并撰写结果报告，全部在你自己的容器里进行。任何通过 stdio 支持
 [Model Context Protocol](https://modelcontextprotocol.io)（MCP）的 AI 工具都可以使用它。
 
-```
-AI 助手 / 编程智能体（任意 MCP 客户端）
-   │  MCP: 53 个原生 EDA 工具  pdk_info · gmid_lookup · ngspice_run · op_report · measure_waveform
-   │       klayout_drc · klayout_lvs · magic_extract · parasitic_report · layout_render · macro_export
-   │       verilog_sim · cocotb_run · formal_verify · equiv_check · yosys_synth · librelane_run · sta_run …
-   │       sim_submit · sim_wait · study_start   后台仿真、自动确定尺寸
-   │       shell 与文件     environment · run_command · start_job · job_status
-   │       write_file · read_file · view_image · launch_gui · screenshot
-   ▼
-server/iic_osic_mcp.py   stdio，仅用 Python 标准库；只执行 docker ps / inspect / exec
-server/eda_*.py          复制到容器中：以批处理方式驱动各工具并解析输出
-   ▼
-IIC-OSIC-TOOLS 容器   /foss/designs = 你的设计文件夹   /foss/pdks = 开源 PDK
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-zh-dark.svg">
+    <img src="docs/assets/architecture-zh-light.svg" alt="MCP 客户端通过 stdio 调用服务器；本项目编写的工具通过 docker exec 在 IIC-OSIC-TOOLS 容器中运行其他项目开发的开源 EDA 程序，并返回解析后的结果。" width="100%">
+  </picture>
+</p>
+
+*图中列出了服务器 63 个 MCP 工具中的一部分，以及它们背后的程序。MCP 工具由本项目编写：运行这些程序，检查并解析输出，
+并提供分析和自动确定尺寸的功能。EDA 程序和 PDK 是各自项目的成果，由 IIC-OSIC-TOOLS 打包在一个镜像中：见[致谢](#credits)。*
 
 <a id="quick-install"></a>
 ## 快速安装
@@ -209,8 +204,8 @@ IIC_PDK = "sky130A"
 
 ## MCP 服务器
 
-**原生 EDA 工具。** 智能体直接调用这些工具，不必自己编写包装脚本。每个工具在容器中以批处理方式运行一个程序，
-返回解析后的摘要，需要时附带图片。所有工具都接受 `pdk=` 和 `workdir=`；耗时较长的工具接受 `background=true`。
+**原生 EDA 工具。** “原生”是指智能体把它们作为 MCP 工具直接调用，不必自己编写包装脚本。这些工具由本项目编写，其中大多数以
+批处理方式运行容器中的一个或多个开源程序（见[致谢](#credits)），返回解析后的摘要，需要时附带图片。所有工具都接受 `pdk=` 和 `workdir=`；耗时较长的工具接受 `background=true`。
 
 | 工具 | 返回内容 |
 |---|---|
@@ -272,6 +267,32 @@ IIC_PDK = "sky130A"
 
 示例技能及其报告工具都作为完整示例收录在仓库中。每个设计都由 AI 智能体走完整个流程，并写成一份 IEEE 格式的报告。
 
+### 后台仿真：智能体工作的同时确定放大器尺寸
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sim-daemon-zh-dark.svg">
+    <img src="docs/assets/sim-daemon-zh-light.svg" alt="仿真管理器的架构。智能体通过 docker exec 和连接程序调用它，连接程序会找到或启动管理器。调度器在槽位和内存允许时启动仿真；尺寸搜索根据结果选择下一组尺寸。每次仿真都是独立进程，并把结果写入磁盘，因此管理器、容器或智能体停止后结果仍然保留。" width="100%">
+  </picture>
+</p>
+
+智能体把电路、参数范围和指标交给仿真管理器，然后继续其他工作。第一次调用时管理器自动启动。每次仿真都是独立进程，
+自己写入结果，因此管理器、容器或智能体会话停止后，已完成的工作仍然保留。
+
+**实际记录：** ihp-sg13g2 工艺的五管 OTA，在 28 个逻辑 CPU 上用 ngspice 仿真。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sim-daemon-results-zh-dark.svg">
+    <img src="docs/assets/sim-daemon-results-zh-light.svg" alt="实际记录。左：45 个工艺角在 26 个槽位中运行，2.8 秒内完成，44 个通过，1 个未满足指标。右：对 240 个设计的尺寸搜索，其中 42 个在全部 4 个工艺角中满足指标。" width="100%">
+  </picture>
+</p>
+
+- **搜索（右图）：** 240 个设计、960 次仿真，用时 21 秒。42 个设计在给定的全部 4 个工艺角中满足指标。
+- **检查（左图）：** 最佳设计在 45 个工艺角中仿真，2.8 秒后返回结果，44 个通过。有一个搜索时没有给出的工艺角未满足电压裕量指标，
+  所以找到的设计仍然需要这一步检查。
+
+调用方式、网表、数据和后续结果见 [`docs/examples/sim-daemon`](docs/examples/sim-daemon/README.md)（英文）。
+
 ### 数字：UART 控制器，从 RTL 到 GDS
 
 <img src="docs/examples/uart/uart_layout.jpg" align="right" width="230" alt="UART 版图">
@@ -318,10 +339,32 @@ skills/iic-osic-tools/         通用技能（+ 参考：原生工具、容器�
 skills/iic-osic-sim-daemon/    后台仿真和自动确定尺寸
 skills/iic-osic-analog-flow/   模拟流程示例（工具包、报告模板、参考设计）
 skills/iic-osic-digital-flow/  数字流程示例（工具包、报告模板、UART 参考设计）
-docs/examples/                 uart/、telescopic-ota/、folded-cascode-opamp/：详细说明和报告
-docs/assets/                   README 横幅（make_banner.py 用 UART 版图渲染生成）
+docs/examples/                 uart/、telescopic-ota/、folded-cascode-opamp/、sim-daemon/：详细说明和报告
+docs/assets/                   README 横幅和插图，以及生成它们的脚本
 .claude-plugin/                Claude Code 插件和插件市场清单
 ```
+
+<a id="credits"></a>
+## 致谢
+**本项目**编写了 MCP 服务器及其 63 个工具（`server/`）、仿真管理器和基于下列库的尺寸搜索、安装程序、技能以及示例设计。
+
+**[IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS)** 制作了运行这一切的容器镜像，作者是 Harald Pretl、Georg Zachl、
+Simon Dorrer 及其他贡献者，来自 JKU 林茨集成电路与量子计算研究所。如果你在工作中使用它，作者希望你引用：
+[10.5281/zenodo.14387234](https://doi.org/10.5281/zenodo.14387234)。
+
+**真正完成 EDA 工作的程序**属于各自的项目。MCP 工具运行或导入了以下项目：
+
+| 领域 | 项目 |
+|---|---|
+| 原理图与仿真 | [xschem](https://github.com/StefanSchippers/xschem)、[ngspice](https://ngspice.sourceforge.io)、[Xyce](https://github.com/Xyce/Xyce)、[OpenVAF-reloaded](https://github.com/arpadbuermen/OpenVAF) |
+| 版图与验证 | [magic](https://github.com/rtimothyedwards/magic)、[netgen](https://github.com/rtimothyedwards/netgen)、[KLayout](https://github.com/KLayout/klayout)、[gdscheck](https://github.com/aesc-silicon/gdscheck)、[gdsfill](https://github.com/aesc-silicon/gdsfill)、[KPEX](https://github.com/iic-jku/kpex)、[CVC](https://github.com/d-m-bailey/cvc) |
+| HDL 仿真与检查 | [Verilator](https://github.com/verilator/verilator)、[Icarus Verilog](https://github.com/steveicarus/iverilog)、[cocotb](https://github.com/cocotb/cocotb)、[GHDL](https://github.com/ghdl/ghdl)、[NVC](https://github.com/nickg/nvc)、[slang](https://github.com/MikePopoloski/slang)、[Verible](https://github.com/chipsalliance/verible)、[sv2v](https://github.com/zachjs/sv2v)、[Veryl](https://github.com/veryl-lang/veryl)、[OpenCDC](https://github.com/Ayoubbelguellaoui/CDC) |
+| 综合、形式验证与实现 | [Yosys](https://github.com/YosysHQ/yosys)（含 [ABC](https://github.com/berkeley-abc/abc) 和 [yosys-slang](https://github.com/povik/yosys-slang)）、[SymbiYosys](https://github.com/YosysHQ/sby)、[LibreLane](https://github.com/librelane/librelane)、[OpenROAD](https://github.com/The-OpenROAD-Project/OpenROAD)、[OpenSTA](https://github.com/parallaxsw/OpenSTA)、[nextpnr](https://github.com/YosysHQ/nextpnr)、[IceStorm](https://github.com/YosysHQ/icestorm)、[Trellis](https://github.com/YosysHQ/prjtrellis) |
+| 射频、提取、RISC-V | [scikit-rf](https://github.com/scikit-rf/scikit-rf)、[snp2le](https://github.com/iic-jku/snp2le)、[FastHenry2](https://github.com/ediloren/FastHenry2)、[FasterCap](https://github.com/iic-jku/FasterCap)、[Spike](https://github.com/riscv-software-src/riscv-isa-sim)、[RISC-V GNU toolchain](https://github.com/riscv/riscv-gnu-toolchain) |
+| Python 库 | [NumPy](https://github.com/numpy/numpy)、[SciPy](https://github.com/scipy/scipy)、[scikit-learn](https://github.com/scikit-learn/scikit-learn)、[pycma](https://github.com/CMA-ES/pycma)、[Matplotlib](https://github.com/matplotlib/matplotlib) |
+
+镜像中还有更多程序，见 [IIC-OSIC-TOOLS 的 README](https://github.com/iic-jku/IIC-OSIC-TOOLS#3-installed-tools)。PDK 及其模型、单元和
+DRC、LVS 规则文件同样是他人的成果，见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。本项目是独立项目，未获得上述任何一方的认可或背书。
 
 ## 许可
 本仓库采用 MIT 许可（`LICENSE`）。IIC-OSIC-TOOLS 采用 Apache-2.0 许可（JKU 林茨）。本仓库不重新分发它：安装程序会拉取
