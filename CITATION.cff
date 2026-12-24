@@ -1,0 +1,34 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below. Please also cite IIC-OSIC-TOOLS (listed under references) and the EDA programs and PDKs you used: they are the work of their own projects."
+type: software
+title: "IIC-OSIC-MCP: an MCP server and agent skills for IC design in IIC-OSIC-TOOLS"
+authors:
+  - family-names: Yao
+    given-names: Zhiyuan
+    orcid: "https://orcid.org/0009-0001-9245-5138"
+version: 3.2.1
+date-released: 2026-12-24
+license: MIT
+url: "https://auroraldiffraction.github.io/projects/iic-osic-mcp/"
+repository-code: "https://github.com/AuroralDiffraction/IIC-OSIC-MCP"
+keywords:
+  - model context protocol
+  - integrated circuit design
+  - electronic design automation
+  - open-source EDA
+  - open PDK
+references:
+  - type: software-container
+    title: "IIC-OSIC-TOOLS"
+    authors:
+      - family-names: Pretl
+        given-names: Harald
+        orcid: "https://orcid.org/0000-0003-1519-076X"
+      - family-names: Zachl
+        given-names: Georg
+        orcid: "https://orcid.org/0009-0006-7676-6389"
+      - family-names: Dorrer
+        given-names: Simon
+        orcid: "https://orcid.org/0009-0001-5994-5477"
+    doi: 10.5281/zenodo.14387234
+    repository-code: "https://github.com/iic-jku/IIC-OSIC-TOOLS"

@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased
+## 3.2.1 (2026-12-24): fixes, README figures and a citation file
+- `CITATION.cff`: GitHub shows "Cite this repository", and Zenodo reads it when it archives a release.
 - `study_update` answers with the known points judged by the new specs. It used to print the old verdict above the new table,
   and `sim_wait` with `until="specs_met"` could return on it.
 - Result tables with more than 14 metrics name the ones they leave out.
