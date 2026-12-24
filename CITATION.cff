@@ -8,6 +8,7 @@ authors:
     orcid: "https://orcid.org/0009-0001-9245-5138"
 version: 3.2.1
 date-released: 2026-12-24
+doi: 10.5281/zenodo.25585879   # all versions; Zenodo adds one per release
 license: MIT
 url: "https://auroraldiffraction.github.io/projects/iic-osic-mcp/"
 repository-code: "https://github.com/AuroralDiffraction/IIC-OSIC-MCP"

@@ -13,6 +13,10 @@
   <a href="#examples">示例</a>
 </p>
 
+<p align="center">
+  <a href="https://doi.org/10.5281/zenodo.25585879"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25585879.svg" alt="DOI 10.5281/zenodo.25585879"></a>
+</p>
+
 # IIC-OSIC-MCP
 
 一个 MCP 服务器和一组智能体技能（agent skills），把 AI 助手直接连接到

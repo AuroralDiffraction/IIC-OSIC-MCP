@@ -13,6 +13,10 @@
   <a href="#example-workflows">Examples</a>
 </p>
 
+<p align="center">
+  <a href="https://doi.org/10.5281/zenodo.25585879"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25585879.svg" alt="DOI 10.5281/zenodo.25585879"></a>
+</p>
+
 # IIC-OSIC-MCP
 
 An MCP server and agent skills that connect an AI assistant directly to the
