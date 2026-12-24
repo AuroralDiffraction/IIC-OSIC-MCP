@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 792" width="960" height="792" role="img" aria-label="Architecture of the simulation manager. Agents call it through docker exec and a connector, which finds or starts the manager. Its scheduler starts simulations while slots and memory last; its sizing search chooses the next sizes from the results. Every simulation is its own process and writes its result to disk, so results survive a stop of the manager, the container or the agent.">
+<rect width="960" height="792" rx="14" fill="#0d1117"/>
+<rect x="282.0" y="24.0" width="654.0" height="640.0" rx="14" fill="#0d1117" stroke="#2f3b5c" stroke-width="1"/>
+<text x="298.0" y="51.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="14.5" font-weight="600" fill="#edf1fb" text-anchor="start">IIC-OSIC-TOOLS container</text>
+<rect x="298.0" y="66.0" width="622.0" height="78.0" rx="10" fill="#121829" stroke="#2f3b5c" stroke-width="1"/>
+<text x="314.0" y="92.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="16" font-weight="600" fill="#edf1fb" text-anchor="start">Connector</text>
+<text x="904.0" y="92.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="end">one process per call</text>
+<text x="314.0" y="113.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="400" fill="#edf1fb" text-anchor="start">Finds the manager, or starts it. A lock lets only one agent do that.</text>
+<text x="314.0" y="132.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="400" fill="#edf1fb" text-anchor="start">If no manager starts, it launches simulations itself, within the same limits.</text>
+<path d="M418.0 149.0L418.0 168.0" stroke="#7f8db0" stroke-width="1.5" fill="none"/>
+<path d="M423 167L418 175L413 167Z" fill="#7f8db0"/>
+<text x="430.0" y="167.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="600" fill="#edf1fb" text-anchor="start">request</text>
+<path d="M800.0 175.0L800.0 156.0" stroke="#7f8db0" stroke-width="1.5" fill="none"/>
+<path d="M795 157L800 149L805 157Z" fill="#7f8db0"/>
+<text x="788.0" y="167.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="600" fill="#edf1fb" text-anchor="end">results</text>
+<rect x="298.0" y="180.0" width="622.0" height="252.0" rx="10" fill="#121829" stroke="#ab8bfa" stroke-width="1.5"/>
+<text x="314.0" y="207.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="16" font-weight="600" fill="#edf1fb" text-anchor="start">Simulation manager</text>
+<text x="904.0" y="207.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="end">one background process, ends after an idle hour</text>
+<rect x="312.0" y="220.0" width="262.0" height="198.0" rx="8" fill="#19213a" stroke="#2f3b5c" stroke-width="1"/>
+<text x="326.0" y="244.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="14" font-weight="600" fill="#ab8bfa" text-anchor="start">Scheduler</text>
+<rect x="644.0" y="220.0" width="262.0" height="198.0" rx="8" fill="#19213a" stroke="#2f3b5c" stroke-width="1"/>
+<text x="658.0" y="244.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="14" font-weight="600" fill="#ab8bfa" text-anchor="start">Sizing search (studies)</text>
+<text x="326.0" y="272.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13.5" font-weight="600" fill="#edf1fb" text-anchor="start">Take turns</text>
+<text x="326.0" y="290.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">agent with the fewest busy slots first</text>
+<text x="326.0" y="320.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13.5" font-weight="600" fill="#edf1fb" text-anchor="start">Free slot?</text>
+<text x="326.0" y="338.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">CPU threads minus 2, adjustable</text>
+<text x="326.0" y="368.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13.5" font-weight="600" fill="#edf1fb" text-anchor="start">Enough memory?</text>
+<text x="326.0" y="386.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">need is learned from earlier runs</text>
+<rect x="658.0" y="256.0" width="212.0" height="25.0" rx="6" fill="#121829" stroke="#2f3b5c" stroke-width="1"/>
+<text x="668.0" y="273.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#edf1fb" text-anchor="start">Choose the next sizes</text>
+<path d="M764.0 281.0L764.0 283.0" stroke="#7f8db0" stroke-width="1.5" fill="none"/>
+<path d="M769.0 282L764.0 290L759.0 282Z" fill="#7f8db0"/>
+<rect x="658.0" y="290.0" width="212.0" height="25.0" rx="6" fill="#121829" stroke="#2f3b5c" stroke-width="1"/>
+<text x="668.0" y="307.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#edf1fb" text-anchor="start">Simulate the typical corner</text>
+<path d="M764.0 315.0L764.0 317.0" stroke="#7f8db0" stroke-width="1.5" fill="none"/>
+<path d="M769.0 316L764.0 324L759.0 316Z" fill="#7f8db0"/>
+<rect x="658.0" y="324.0" width="212.0" height="25.0" rx="6" fill="#121829" stroke="#2f3b5c" stroke-width="1"/>
+<text x="668.0" y="341.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#edf1fb" text-anchor="start">If promising: other corners</text>
+<path d="M764.0 349.0L764.0 351.0" stroke="#7f8db0" stroke-width="1.5" fill="none"/>
+<path d="M769.0 350L764.0 358L759.0 350Z" fill="#7f8db0"/>
+<rect x="658.0" y="358.0" width="212.0" height="25.0" rx="6" fill="#121829" stroke="#2f3b5c" stroke-width="1"/>
+<text x="668.0" y="375.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#edf1fb" text-anchor="start">Score the worst corner</text>
+<path d="M870.0 370.5L888.0 370.5" stroke="#7f8db0" stroke-width="1.5" fill="none"/>
+<path d="M888.0 370.5L888.0 268.5" stroke="#7f8db0" stroke-width="1.5" fill="none"/>
+<path d="M888.0 268.5L878.0 268.5" stroke="#7f8db0" stroke-width="1.5" fill="none"/>
+<path d="M879 263.5L871 268.5L879 273.5Z" fill="#7f8db0"/>
+<text x="658.0" y="404.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12" font-weight="400" fill="#9dabca" text-anchor="start">random, Bayesian + CMA-ES, local</text>
+<path d="M640.0 298.0L585.0 298.0" stroke="#7f8db0" stroke-width="1.5" fill="none"/>
+<path d="M586 293L578 298L586 303Z" fill="#7f8db0"/>
+<text x="609.0" y="290.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="600" fill="#edf1fb" text-anchor="middle">runs</text>
+<path d="M578.0 346.0L633.0 346.0" stroke="#7f8db0" stroke-width="1.5" fill="none"/>
+<path d="M632 351L640 346L632 341Z" fill="#7f8db0"/>
+<text x="609.0" y="338.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="600" fill="#edf1fb" text-anchor="middle">results</text>
+<path d="M418.0 437.0L418.0 456.0" stroke="#7f8db0" stroke-width="1.5" fill="none"/>
+<path d="M423 455L418 463L413 455Z" fill="#7f8db0"/>
+<text x="430.0" y="455.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="600" fill="#edf1fb" text-anchor="start">starts</text>
+<path d="M800.0 463.0L800.0 444.0" stroke="#7f8db0" stroke-width="1.5" fill="none"/>
+<path d="M795 445L800 437L805 445Z" fill="#7f8db0"/>
+<text x="788.0" y="455.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="600" fill="#edf1fb" text-anchor="end">reads results</text>
+<rect x="306.0" y="468.0" width="270.0" height="172.0" rx="10" fill="#121829" stroke="#2f3b5c" stroke-width="1"/>
+<rect x="302.0" y="472.0" width="270.0" height="172.0" rx="10" fill="#121829" stroke="#2f3b5c" stroke-width="1"/>
+<rect x="298.0" y="476.0" width="270.0" height="172.0" rx="10" fill="#121829" stroke="#2f3b5c" stroke-width="1"/>
+<text x="314.0" y="502.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="16" font-weight="600" fill="#edf1fb" text-anchor="start">Simulations</text>
+<text x="314.0" y="521.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">many at once, each its own process</text>
+<text x="314.0" y="554.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="600" fill="#ab8bfa" text-anchor="start">1</text>
+<text x="330.0" y="554.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="400" fill="#edf1fb" text-anchor="start">put in sizes and corner</text>
+<text x="314.0" y="581.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="600" fill="#ab8bfa" text-anchor="start">2</text>
+<text x="330.0" y="581.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="400" fill="#edf1fb" text-anchor="start">run ngspice, Xyce or a command</text>
+<text x="314.0" y="608.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="600" fill="#ab8bfa" text-anchor="start">3</text>
+<text x="330.0" y="608.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="400" fill="#edf1fb" text-anchor="start">measure, write result.json</text>
+<rect x="642.0" y="476.0" width="278.0" height="172.0" rx="10" fill="#121829" stroke="#2f3b5c" stroke-width="1"/>
+<text x="658.0" y="502.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="16" font-weight="600" fill="#edf1fb" text-anchor="start">Disk</text>
+<text x="904.0" y="502.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="end">/foss/designs</text>
+<text x="658.0" y="530.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" fill="#edf1fb" text-anchor="start">.mcp_sims/runs/</text>
+<text x="658.0" y="547.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">netlist, log, metrics of each run</text>
+<text x="658.0" y="571.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" fill="#edf1fb" text-anchor="start">.mcp_sims/studies/</text>
+<text x="658.0" y="588.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">every design scored, best netlists</text>
+<text x="658.0" y="612.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" fill="#edf1fb" text-anchor="start">/tmp</text>
+<text x="658.0" y="629.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">search runs, until they are scored</text>
+<path d="M580.0 546.0L631.0 546.0" stroke="#7f8db0" stroke-width="1.5" fill="none"/>
+<path d="M630 551L638 546L630 541Z" fill="#7f8db0"/>
+<text x="609.0" y="538.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="600" fill="#edf1fb" text-anchor="middle">write</text>
+<rect x="32.0" y="66.0" width="168.0" height="350.0" rx="10" fill="#121829" stroke="#2f3b5c" stroke-width="1"/>
+<rect x="28.0" y="70.0" width="168.0" height="350.0" rx="10" fill="#121829" stroke="#2f3b5c" stroke-width="1"/>
+<rect x="24.0" y="74.0" width="168.0" height="350.0" rx="10" fill="#121829" stroke="#2f3b5c" stroke-width="1"/>
+<text x="40.0" y="101.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="16" font-weight="600" fill="#edf1fb" text-anchor="start">AI agents</text>
+<text x="40.0" y="120.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">through the MCP server</text>
+<text x="40.0" y="151.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="13.5" font-weight="600" fill="#4fd8f2" text-anchor="start">sim_submit</text>
+<text x="40.0" y="169.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">queue, return at once</text>
+<text x="40.0" y="197.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="13.5" font-weight="600" fill="#4fd8f2" text-anchor="start">study_start</text>
+<text x="40.0" y="215.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">search, return at once</text>
+<text x="40.0" y="243.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="13.5" font-weight="600" fill="#4fd8f2" text-anchor="start">sim_wait</text>
+<text x="40.0" y="261.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">return when finished</text>
+<text x="40.0" y="289.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="13.5" font-weight="600" fill="#4fd8f2" text-anchor="start">sim_status</text>
+<text x="40.0" y="307.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">look without waiting</text>
+<text x="40.0" y="335.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="13.5" font-weight="600" fill="#4fd8f2" text-anchor="start">study_update</text>
+<text x="40.0" y="353.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">steer a search</text>
+<text x="40.0" y="381.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="13.5" font-weight="600" fill="#4fd8f2" text-anchor="start">sim_stop</text>
+<text x="40.0" y="399.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">end work, keep results</text>
+<path d="M206.0 99.0L285.0 99.0" stroke="#7f8db0" stroke-width="1.5" fill="none"/>
+<path d="M284 104L292 99L284 94Z" fill="#7f8db0"/>
+<text x="241.0" y="90.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="600" fill="#edf1fb" text-anchor="middle">docker exec</text>
+<path d="M292.0 125.0L213.0 125.0" stroke="#7f8db0" stroke-width="1.5" fill="none"/>
+<path d="M214 120L206 125L214 130Z" fill="#7f8db0"/>
+<text x="241.0" y="143.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="600" fill="#edf1fb" text-anchor="middle">answer</text>
+<rect x="24.0" y="684.0" width="293.3" height="84.0" rx="10" fill="#121829" stroke="#2f3b5c" stroke-width="1"/>
+<text x="40.0" y="710.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="14" font-weight="600" fill="#edf1fb" text-anchor="start">The manager stops</text>
+<text x="40.0" y="732.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">Running simulations go on. The next call</text>
+<text x="40.0" y="750.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">starts a new manager, which takes over.</text>
+<rect x="333.3" y="684.0" width="293.3" height="84.0" rx="10" fill="#121829" stroke="#2f3b5c" stroke-width="1"/>
+<text x="349.3" y="710.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="14" font-weight="600" fill="#edf1fb" text-anchor="start">The container restarts</text>
+<text x="349.3" y="732.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">Finished results are kept, interrupted</text>
+<text x="349.3" y="750.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">runs are repeated, searches continue.</text>
+<rect x="642.7" y="684.0" width="293.3" height="84.0" rx="10" fill="#121829" stroke="#2f3b5c" stroke-width="1"/>
+<text x="658.7" y="710.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="14" font-weight="600" fill="#edf1fb" text-anchor="start">The agent&#x27;s session ends</text>
+<text x="658.7" y="732.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">The work goes on, and the results</text>
+<text x="658.7" y="750.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-size="12.5" font-weight="400" fill="#9dabca" text-anchor="start">wait on disk for the next session.</text>
+</svg>

@@ -10,6 +10,10 @@
   version. A running container is preferred to starting a second one. `--client none` copies the server, as documented.
   `--dry-run` leaves the clone alone. A failed container setup gives exit code 1. Docker warnings (Windows PowerShell 5.1),
   UTF-8 output on Windows and JSON configs with a BOM no longer break it.
+- README: the text diagram is now a figure (`docs/assets/make_architecture.py` draws it), and a Credits section names the
+  projects whose programs the MCP tools run. `THIRD_PARTY_NOTICES.md` names the IIC-OSIC-TOOLS authors and the imported packages.
+- New example `docs/examples/sim-daemon`: a recorded sizing search and corner check with the simulation manager, and two README figures,
+  how the manager works and the recorded results (`docs/assets/make_daemon_figure.py`).
 - `tests/test_search.py` runs one math thread per worker: 22 s instead of more than 10 minutes on 28 cores.
 
 ## 3.2.0 (2026-12-23): background simulations and automatic sizing

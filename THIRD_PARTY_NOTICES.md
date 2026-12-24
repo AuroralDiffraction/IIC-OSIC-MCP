@@ -9,8 +9,9 @@ designs (`skills/iic-osic-analog-flow/examples/`) and the documentation are rele
 licence (see `LICENSE`).
 
 ## IIC-OSIC-TOOLS: Apache-2.0, not redistributed here
-[IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) is developed by the Institute for
-Integrated Circuits (IIC) at Johannes Kepler University Linz and is licensed under the
+[IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) is developed by Harald Pretl, Georg
+Zachl, Simon Dorrer and contributors at the Institute for Integrated Circuits and Quantum Computing, Johannes Kepler
+University Linz (citation: [10.5281/zenodo.14387234](https://doi.org/10.5281/zenodo.14387234)), and is licensed under the
 **Apache License 2.0**. This repository:
 - contains **no** IIC-OSIC-TOOLS code or image content;
 - has the installers **pull** the published image (`hpretl/iic-osic-tools` on Docker Hub) on the
@@ -27,9 +28,27 @@ licence text and upstream `NOTICE` (if any), and mark the changes.
 
 ### Tools inside the image
 The image bundles many tools, each under its own licence: permissive ones (e.g. BSD, MIT, ISC,
-Apache-2.0) and copyleft ones (GPL family). This repository only **executes** those tools inside the
-container through `docker exec`; it doesn't link, modify or redistribute them, so their licences
-don't extend to this code. Redistributing the image or the tools would bring their terms into play;
+Apache-2.0) and copyleft ones (GPL family). The projects that this repository's tools use are
+credited in the [README](README.md#credits). This repository doesn't modify or redistribute them. It runs most of them as
+separate programs inside the container through `docker exec`, which doesn't make this code part of them.
+
+Some scripts also import Python packages that are installed in the image and not shipped here:
+
+| package | licence |
+|---|---|
+| NumPy, SciPy, scikit-learn, pycma, scikit-rf, cocotb, Matplotlib | permissive (BSD, Python Software Foundation style) |
+| CairoSVG | LGPL-3.0-or-later |
+| KLayout (`klayout`, `pya`) | GPL-2.0-or-later; the Python package is marked GPL-3.0-or-later |
+
+These imports don't change the MIT licence of this repository. KLayout's author states on the
+[KLayout licence page](https://klayout.de/license.html) that scripts using KLayout, and programs importing its Python
+package, are not derived works and may use any licence. Under the stricter reading of the
+[GNU GPL FAQ](https://www.gnu.org/licenses/gpl-faq.en.html), such scripts need a GPL-compatible licence, and MIT is one.
+Whoever distributes this code together with KLayout, for example in one Docker image, has to meet the GPL's terms for
+KLayout, and under the stricter reading for the combination. The author's permission doesn't cover copying KLayout's C++
+code; this repository contains none.
+
+Redistributing the image or the tools would bring their terms into play;
 see each project. Circuits and layouts you create with the tools are your work; PDK terms (below)
 apply to design data derived from a PDK.
 
