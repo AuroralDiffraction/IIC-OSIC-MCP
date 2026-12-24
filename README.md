@@ -35,9 +35,10 @@ and writes up the results, all inside your own container. Any AI tool that speak
 
 ```
 AI assistant / coding agent (any MCP client)
-   │  MCP: 45 native EDA tools  pdk_info · gmid_lookup · ngspice_run · op_report · measure_waveform
+   │  MCP: 53 native EDA tools  pdk_info · gmid_lookup · ngspice_run · op_report · measure_waveform
    │       klayout_drc · klayout_lvs · magic_extract · parasitic_report · layout_render · macro_export
    │       verilog_sim · cocotb_run · formal_verify · equiv_check · yosys_synth · librelane_run · sta_run …
+   │       sim_submit · sim_wait · study_start   background simulations, automatic sizing
    │       shell + files       environment · run_command · start_job · job_status
    │       write_file · read_file · view_image · launch_gui · screenshot
    ▼
@@ -192,7 +193,7 @@ The skills are plain Markdown instructions with reference files and scripts
   instead of `agents` only if you want the skills in that one tool: they also read `~/.agents/skills`,
   so installing to both loads every skill twice. Any other folder: `--skills-path DIR`.
 - Apps that accept uploaded skills (e.g. claude.ai / Claude Desktop under Settings → Capabilities →
-  Skills): upload `dist/iic-osic-tools.skill`, `dist/iic-osic-analog-flow.skill` and
+  Skills): upload `dist/iic-osic-tools.skill`, `dist/iic-osic-sim-daemon.skill`, `dist/iic-osic-analog-flow.skill` and
   `dist/iic-osic-digital-flow.skill` (zip files made
   by the installer or `python install/package_skill.py`).
 - Tools without skill support: point your project rules or custom instructions (`AGENTS.md`,
@@ -271,6 +272,7 @@ matching container. The agent never needs, and should never type, the VNC passwo
 | skill | what it holds |
 |---|---|
 | [`iic-osic-tools`](skills/iic-osic-tools/SKILL.md) | generic: using the MCP tools (native tool reference), PDK selection and per-PDK model includes (tested on 2026.11), analog and digital flow recipes, LibreLane, mixed-signal integration, an **analog layout guide** (matching, common centroid, dummies, WPE/LOD, symmetric routing, guard rings, EM/IR, antenna) with a checklist for judging a layout, troubleshooting |
+| [`iic-osic-sim-daemon`](skills/iic-osic-sim-daemon/SKILL.md) | many simulations in the background and automatic sizing: sweeps, corners, parameter ranges, search methods, judging the result, several agents, what to do when the connection fails |
 | [`iic-osic-analog-flow`](skills/iic-osic-analog-flow/SKILL.md) | **example analog flow**: op amps and OTAs in sky130A from gm/Id sizing to RC-extracted verification and an IEEE report, with debugged kit scripts (design, simulation suite, schematic generator, layout generator with router, diagnostics, report templates) |
 | [`iic-osic-digital-flow`](skills/iic-osic-digital-flow/SKILL.md) | **example digital flow**: Verilog RTL to sign-off-clean GDS in sky130A with LibreLane, with debugged kit scripts (lint + self-checking simulation, gate-level simulation, config template, timing diagnosis, multi-corner closure, layout render, VCD plots, report template) |
 
@@ -323,11 +325,12 @@ tests/                         live tests of the native tools (need a running co
 install/                       install.sh, install.ps1 (one-line), setup.py (quick / --interactive /
                                --print-config), package_skill.py, deploy_kit.py
 skills/iic-osic-tools/         generic skill (+ references: native tools, container, PDKs, analog, layout guide, digital, troubleshooting)
+skills/iic-osic-sim-daemon/    background simulations and automatic sizing
 skills/iic-osic-analog-flow/   example analog flow (kits, report templates, reference designs)
 skills/iic-osic-digital-flow/  example digital flow (kit, report template, UART reference design)
 docs/examples/                 uart/, telescopic-ota/, folded-cascode-opamp/: walkthroughs and reports
 docs/assets/                   README banner (make_banner.py renders it from the UART layout)
-.claude-plugin/, .mcp.json     Claude Code plugin + marketplace manifests
+.claude-plugin/                Claude Code plugin + marketplace manifests
 ```
 
 ## Licensing

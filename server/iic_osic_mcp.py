@@ -34,6 +34,10 @@ on first use)
                 librelane_run  librelane_report  fpga_build  riscv_run
   RF            sparam_report  fit_lumped  inductance_extract  capacitance_extract
 
+Simulation manager (eda_simd.py, a daemon in the container shared by all agents; started on demand)
+  runs          sim_submit  sim_wait  sim_status  sim_results  sim_stop
+  studies       study_start  study_status  study_update   (search circuit parameters automatically)
+
 Environment variables (all optional)
   IIC_CONTAINER   container name; default: the one running container whose name or image
                   contains IIC_MATCH
@@ -47,6 +51,10 @@ Environment variables (all optional)
   IIC_XVFB_SIZE   Xvfb screen (default 2552x1308x24)
   IIC_QUIET       "1" (default): set IIC_OSIC_TOOLS_QUIET=1 so login shells skip the
                   "[INFO] Final PATH" banner in every result
+  IIC_AGENT       name of this agent in the simulation manager (default: client name + 4 random digits)
+  IIC_SIM_DIR     folder of simulation runs and studies (default <designs>/.mcp_sims)
+  IIC_SIM_SLOTS   simulations run at once (default: CPU threads - 2; read when the manager starts)
+  IIC_WAIT_S      longest single sim_wait call in seconds (default 3000 for Claude Code, else 50)
 """
 import base64
 import hashlib
@@ -58,9 +66,10 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 
 SERVER_NAME = "iic-osic-tools"
-SERVER_VERSION = "3.1.0"
+SERVER_VERSION = "3.2.0"
 DOCKER = os.environ.get("IIC_DOCKER", "docker")
 MATCH = os.environ.get("IIC_MATCH", "iic-osic-tools").lower()
 DEFAULT_PDK = os.environ.get("IIC_PDK", "").strip()
@@ -411,7 +420,8 @@ def tool_launch_gui(args):
     workdir = args.get("workdir") or WORKDIR
     c = find_container()
     note = ensure_display(c)
-    script = pdk_prefix(args.get("pdk"), args.get("std_cell_library")) + command
+    # with WSLg the container has WAYLAND_DISPLAY set, and Qt programs would open on the host's desktop instead of DISPLAY
+    script = "unset WAYLAND_DISPLAY; " + pdk_prefix(args.get("pdk"), args.get("std_cell_library")) + command
     r = run(exec_args(c, workdir, "-d") + ["bash", "-lc", script], 30)
     if r.returncode != 0:
         raise ToolError("Failed to start: " + dec(r.stderr).strip())
@@ -635,6 +645,131 @@ PDK_PROPS = {
 WORKDIR_PROP = {"workdir": {"type": "string", "description": f"working directory (default {WORKDIR})"}}
 JOBS_DIR_PROP = {"jobs_dir": {"type": "string",
                               "description": f"folder holding job folders (default {WORKDIR}/{JOB_DIR})"}}
+
+# ---------------------------------------------------------------- simulation manager
+
+PROGRESS_MARK = b"@@IIC_PROGRESS@@"
+_agent = {"client": "", "id": uuid.uuid4().hex[:4], "open": False}  # open: runs or studies may still finish
+_call = threading.local()  # request id and progress token of the tool call this thread serves
+_waits, _cancelled = {}, set()
+
+
+def agent_name():
+    if os.environ.get("IIC_AGENT"):
+        return os.environ["IIC_AGENT"]
+    return (re.sub(r"[^A-Za-z0-9]+", "-", _agent["client"]).strip("-") or "agent") + "-" + _agent["id"]
+
+
+def sim_call(c, tool, args, prefix=""):
+    """Shell script that runs a simulation manager tool as this agent."""
+    payload = {k: v for k, v in args.items() if k not in HOST_ONLY_ARGS}
+    payload["_owner"] = agent_name()
+    b64 = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
+    for v in ("IIC_SIM_DIR", "IIC_SIM_SLOTS", "IIC_SIM_NO_MANAGER"):
+        if os.environ.get(v):
+            prefix += f"export {v}={shlex.quote(os.environ[v])}; "
+    return prefix + f"exec python3 {ensure_helper(c)} {tool} {b64}"
+
+
+def helper_result(tool, out, err, rc):
+    i = out.rfind(HELPER_MARK)
+    if i < 0:
+        raise ToolError(f"{tool} returned no result (exit {rc}).\n" + clip(dec(out) + "\n" + dec(err), 8000))
+    return json.loads(out[i + len(HELPER_MARK):].decode("utf-8", "replace"))
+
+
+def sim(tool):
+    """Simulation manager tool. Param sets can be long, so the arguments' size is checked against the command line."""
+    def handler(args):
+        c = find_container()
+        script = sim_call(c, tool, args, pdk_prefix(args.get("pdk"), args.get("std_cell_library")))
+        if len(script) > 30000:
+            raise ToolError("the arguments are too long for one call: write the netlist to a file (write_file) and pass "
+                            "its path, or submit fewer param_sets at a time")
+        r = run(exec_args(c, args.get("workdir") or WORKDIR) + ["bash", "-lc", script], 180)
+        res = helper_result(tool, r.stdout or b"", r.stderr, r.returncode)
+        if tool in ("sim_submit", "study_start", "study_update") and not res["is_error"]:
+            _agent["open"] = True
+        return text_result(res["text"], bool(res["is_error"]))
+    return handler
+
+
+def longest_wait():
+    """Claude Code moves a long call to the background and keeps it alive; other clients often cut a call after 60 s."""
+    if os.environ.get("IIC_WAIT_S"):
+        return max(1, int(os.environ["IIC_WAIT_S"]))
+    return 3000 if _agent["client"].lower().startswith("claude-code") else 50
+
+
+def tool_sim_wait(args):
+    c = find_container()
+    args = dict(args, _watch_stdin=True)
+    limit = min(float(args.get("timeout_s") or longest_wait()), 86400)
+    args["timeout_s"] = limit
+    mid, token = getattr(_call, "id", None), getattr(_call, "token", None)
+    # stdin stays open while somebody waits: when this server ends, the container side sees it close and ends too
+    try:
+        p = subprocess.Popen(exec_args(c, WORKDIR, "-i") + ["bash", "-lc", sim_call(c, "sim_wait", args)],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+    except OSError as e:
+        raise ToolError(f"Could not run '{DOCKER}': {e}")
+    _waits[mid] = p
+    guard = threading.Timer(limit + 120, p.kill)
+    guard.daemon = True
+    guard.start()
+    if token is not None:
+        progress(token, 0, None, "waiting")
+    out, n = [], 0
+    try:
+        for ln in p.stdout:
+            if ln.startswith(PROGRESS_MARK):
+                b = json.loads(ln[len(PROGRESS_MARK):])
+                n += 1
+                if token is not None:  # progress must grow with every message, even if no run finished
+                    progress(token, max(n, b["done"]), None, b["message"])
+            else:
+                out.append(ln)
+        rc = p.wait()
+    finally:
+        guard.cancel()
+        _waits.pop(mid, None)
+        for s in (p.stdin, p.stdout):
+            try:
+                s.close()
+            except OSError:
+                pass
+    if mid in _cancelled:
+        raise ToolError("cancelled")
+    res = helper_result("sim_wait", b"".join(out), b"", rc)
+    return text_result(res["text"], bool(res["is_error"]))
+
+
+def progress(token, value, total, message):
+    send({"jsonrpc": "2.0", "method": "notifications/progress",
+          "params": {"progressToken": token, "progress": value, "message": message,
+                     **({"total": total} if total is not None else {})}})
+
+
+def with_news(name, call):
+    """Run another tool; if simulations of this agent finished meanwhile, say so at the end of its result."""
+    if not _agent["open"] or name.startswith(("sim_", "study_")):
+        return call()
+    box = {}
+
+    def look():
+        try:
+            c = find_container()
+            r = run(exec_args(c, "/") + ["bash", "-c", sim_call(c, "sim_news", {})], 10)
+            box.update(json.loads(helper_result("sim_news", r.stdout or b"", r.stderr, r.returncode)["text"]))
+        except Exception:
+            pass  # never disturb the tool the agent asked for
+    result = call()
+    look()
+    _agent["open"] = box.get("open", True)
+    if box.get("text"):
+        result["content"].append({"type": "text", "text": "[simulation manager] " + box["text"]})
+    return result
+
 
 TOOLS = {
     "tool_guide": (tool_guide, {
@@ -1101,7 +1236,86 @@ NATIVE_TOOLS = {
          "include_dirs": STRS, "plusargs": STRS, "include_testbench": BOOL, "timescale": STR, "max_lines": INT,
          "extra_args": STRS, "run_dir": STR}, ["files", "top"])),
 }
-for _n, (_f, _spec) in NATIVE_TOOLS.items():
+_CIRCUIT = {
+    "netlist": d(STR, "ngspice netlist with its analyses and .meas lines; parameters are top-level .param names or "
+                      "{{name}} placeholders"),
+    "netlist_text": d(STR, "the netlist itself instead of a file"),
+    "command": d(STR, "instead of ngspice: any bash command (Xyce, a Python testbench...). Parameters are {{name}} and "
+                      "environment variables; it prints metrics as `name = value`; $WORKDIR is the working directory"),
+    "corners": d(OBJ, 'e.g. {"tt": {}, "ss_hot": {"temp_c": 125, "lib": {"mos_tt": "mos_ss"}, "params": {"vdd": 1.08}}}: '
+                      "lib swaps section names on .lib lines; the first corner is the typical one"),
+    "measure": {"type": "array", "items": OBJ, "description":
+                "measure_waveform calls on the raw file, e.g. [{\"name\": \"ol\", \"kind\": \"ac\", \"signal\": \"v(out)\"}] gives "
+                "ol_gain_db, ol_ugf, ol_pm, ol_f3db... in addition to the .meas results"},
+    "op_devices": d(STRS, "adds the metric sat_margin: smallest vds - vdsat (V) of the transistors whose name matches one of "
+                          "these patterns, e.g. [\"x1\\\\.\"]. Set it as a spec, or the search will trade away headroom"),
+    "derive": d(OBJ, 'metrics computed from others and from parameters, e.g. {"power": "-1.2*i_vdd"}'),
+    "cores": d(INT, "CPU threads of one run (default 1, best for circuits below ~1000 transistors)"),
+    "timeout_s": d(INT, "time limit of one run (default 600)")}
+_IDS = {"ids": d(STRS, "runs (ota.3), batches (ota) or studies")}
+_SEARCH = {
+    "params": d(OBJ, 'search ranges: {"w1": {"min": "1u", "max": "50u", "step": "0.01u"}, "m": {"min": 1, "max": 8, "int": '
+                     'true}, "type": {"choices": ["a", "b"]}}. Ranges of 10x and more are searched on a log scale (log: '
+                     "true/false overrides)"),
+    "specs": d(OBJ, 'e.g. {"gain_db": {"min": 60}, "pm": {"min": 60}, "vos": {"target": 0, "tol": "1m"}}, optional weight'),
+    "objective": d(OBJ, 'improved once all specs are met: {"minimize": "power"} or {"maximize": "ugf"}'),
+    "method": d(STR, "auto (default: explore, then refine from two distant points, then local tuning), explore (random, "
+                     "first look), bayes (fewest simulations, up to ~20 parameters), cmaes (quick simulations, "
+                     "many parameters), local (nudge every parameter, sensitivities)"),
+    "budget": d(INT, "points to simulate (default 40 per parameter, half as many again for every further topology)"),
+    "max_parallel": d(INT, "points at once (default: all slots)"),
+    "stop_at_specs": d(BOOL, "end as soon as one point meets all specs")}
+_OWN = {"force": d(BOOL, "act on another agent's work: only if the user asked for it")}
+
+
+def sim_spec(desc, props, required=(), common=False):
+    return {"description": desc, "inputSchema": {"type": "object", "required": list(required),
+                                                 "properties": {**props, **(COMMON if common else {})}}}
+
+
+SIM_TOOLS = {
+    "sim_submit": (sim("sim_submit"), sim_spec(
+        "Start one or many simulations in the background and return at once. A manager in the container runs as many in "
+        "parallel as CPU and memory allow (shared by all agents) and queues the rest. Use it for sweeps, corners, Monte "
+        "Carlo and anything slower than a few seconds; go on with other work, then sim_wait.",
+        {**_CIRCUIT, "params": d(OBJ, "parameter values for all runs"),
+         "param_sets": {"type": "array", "items": OBJ, "description": "one run per entry (times the corners)"},
+         "name": d(STR, "batch name; the runs are name.1, name.2, ..."),
+         "keep_raw": d(BOOL, "keep raw files (default: up to 20 runs)")}, common=True)),
+    "sim_wait": (tool_sim_wait, sim_spec(
+        "Block until simulations or studies finish and return their results: this is how you get called back. Without ids: "
+        "the next of your runs to finish. If it says STILL RUNNING, call it again.",
+        {**_IDS, "mode": d(STR, "all (default with ids) or any"),
+         "until": d(STR, "specs_met: return as soon as a study has met its specs, not only at its end"),
+         "timeout_s": d(NUM, "longest wait")})),
+    "sim_status": (sim("sim_status"), sim_spec(
+        "Slots, queue, and the state of your runs and studies, without waiting. all_agents=true shows everybody's.",
+        {**_IDS, "all_agents": BOOL})),
+    "sim_results": (sim("sim_results"), sim_spec(
+        "Results of finished runs, batches or studies (of any agent) as a table, all of them in a CSV.",
+        {**_IDS, "sort": d(STR, "metric or parameter to sort by; -name for descending"), "metrics": d(STRS, "columns to show"),
+         "limit": d(INT, "rows shown (default 30)"), "csv": d(STR, "CSV file to write")}, ["ids"])),
+    "sim_stop": (sim("sim_stop"), sim_spec(
+        "Stop your runs, batches or studies. Finished results are kept.", {**_IDS, **_OWN}, ["ids"])),
+    "study_start": (sim("study_start"), sim_spec(
+        "Size a circuit automatically: search its parameters for values that meet the specs, then improve the objective. "
+        "Runs in the background with parallel simulations; the search method decides every next point from the results so "
+        "far. Compares several topologies if given. The typical corner runs first, good points go through all corners.",
+        {"name": d(STR, "name of the study"), **_CIRCUIT, **_SEARCH, "fixed": d(OBJ, "parameters held at a value"),
+         "topologies": d(OBJ, "several circuits instead of one netlist: {name: {netlist, params (its own extra ranges), fixed}}"),
+         "start_points": {"type": "array", "items": OBJ, "description": "parameter sets to try first, e.g. a hand calculation"},
+         "seed": d(INT, "repeat a search exactly (default random, recorded)")}, ["name", "params"], common=True)),
+    "study_status": (sim("study_status"), sim_spec(
+        "Progress of a study: best point against the specs, parameters stuck at the edge of their range, best points, "
+        "sensitivities, search history, failures.", {"name": STR}, ["name"])),
+    "study_update": (sim("study_update"), sim_spec(
+        "Steer a study, running or ended: change ranges, specs, objective, method or budget (known points are kept and "
+        "scored again), add points of your own, pause, resume, stop, or adopt the study of another agent.",
+        {"name": STR, "action": d(STR, "stop, pause, resume or adopt"), **_SEARCH,
+         "add_points": {"type": "array", "items": OBJ, "description": "parameter sets to simulate next"},
+         "timeout_s": _CIRCUIT["timeout_s"], **_OWN}, ["name"])),
+}
+for _n, (_f, _spec) in {**NATIVE_TOOLS, **SIM_TOOLS}.items():
     TOOLS[_n] = (_f, _spec)
 
 INSTRUCTIONS = """\
@@ -1122,6 +1336,8 @@ macro_export packs a block for LibreLane.
 - Digital: verilog_lint, sv_lint > verilog_sim, cocotb_run or vhdl_sim > coverage_report, formal_verify, cdc_check > \
 yosys_synth > equiv_check > librelane_run > librelane_report, sta_run. fpga_build for a prototype.
 - RF: sparam_report, fit_lumped, inductance_extract, capacitance_extract.
+- Many or slow simulations: sim_submit (sweeps, corners) or study_start (searches sizes that meet specs) run in the \
+background, in parallel; keep working, sim_wait returns when they finish. Skill iic-osic-sim-daemon.
 
 A verdict such as NOTHING WAS PROVEN, INVALID, UNPROVEN or NOT CONVERGED means there is no result: fix the setup, do \
 not report it as a pass.
@@ -1146,10 +1362,16 @@ def send(obj):
 def handle(msg):
     mid, method = msg.get("id"), msg.get("method")
     params = msg.get("params") or {}
-    if mid is None:  # notification (initialized, cancelled, ...): no reply
+    if mid is None:  # notification: no reply
+        if method == "notifications/cancelled":
+            rid = params.get("requestId")
+            if rid in _waits:
+                _cancelled.add(rid)
+                _waits[rid].kill()
         return
     try:
         if method == "initialize":
+            _agent["client"] = str((params.get("clientInfo") or {}).get("name") or "")
             result = {
                 "protocolVersion": params.get("protocolVersion", "2025-06-18"),
                 "capabilities": {"tools": {}},
@@ -1166,7 +1388,8 @@ def handle(msg):
                 result = text_result(f"Unknown tool: {name}", True)
             else:
                 try:
-                    result = TOOLS[name][0](params.get("arguments") or {})
+                    _call.id, _call.token = mid, (params.get("_meta") or {}).get("progressToken")
+                    result = with_news(name, lambda: TOOLS[name][0](params.get("arguments") or {}))
                 except ToolError as e:
                     result = text_result(str(e), True)
                 except KeyError as e:
@@ -1176,6 +1399,9 @@ def handle(msg):
         else:
             send({"jsonrpc": "2.0", "id": mid,
                   "error": {"code": -32601, "message": f"Method not found: {method}"}})
+            return
+        if mid in _cancelled:
+            _cancelled.discard(mid)
             return
         send({"jsonrpc": "2.0", "id": mid, "result": result})
     except Exception as e:  # keep the server alive whatever happens

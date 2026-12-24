@@ -296,6 +296,37 @@ def parse_ngspice_log(log):
     return meas, failed, errors, warnings
 
 
+def meas_commands(body, plots):
+    """ngspice evaluates .meas lines on the plot of the last analysis only: with several analyses in a deck the others
+    vanish without a message. Turn them into `meas` commands that run on the plot of their own analysis.
+    Returns (body without those lines, control lines)."""
+    last = {re.sub(r"\d+$", "", p): p for p in plots}
+    last["noise"] = next((p for p in plots if p.startswith("noise")), None)  # the spectral plot
+    out, ctl, taken = [], [], False
+    for line in body.splitlines():
+        if line.startswith("+") and taken:
+            ctl[-1] += " " + line[1:].strip()
+            continue
+        m = re.match(r"^\s*\.meas(?:ure)?\s+(\w+)\s+(.*)$", line, re.I)
+        taken = bool(m and last.get(m.group(1).lower()))
+        if taken:
+            ctl += [f"setplot {last[m.group(1).lower()]}", f"meas {m.group(1)} {m.group(2)}"]
+        else:
+            out.append(line)
+    extra = []
+
+    def constant(m):  # {expression} of netlist parameters: the control language reads it through .csparam
+        extra.append(f".csparam iicm{len(extra)}={{{m.group(1) or m.group(2)}}}")
+        return f"$&iicm{len(extra) - 1}"
+    for i, c in enumerate(ctl):
+        p = re.match(r"^meas\s+\w+\s+(\S+)\s+param\s*=\s*(.*)$", c, re.I)
+        if p:
+            ctl[i] = f"let {p.group(1)} = {p.group(2).strip().strip(chr(34) + chr(39) + '{}')}\nprint {p.group(1)}"
+        else:
+            ctl[i] = re.sub(r"\{([^{}]+)\}|'([^']+)'", constant, c)
+    return "\n".join(out + extra), ctl
+
+
 def t_ngspice_run(a):
     text = a.get("netlist_text")
     if text:
@@ -327,6 +358,9 @@ def t_ngspice_run(a):
                 plots.append(f"noise{counts[kind]}")
         body = re.sub(r"^\s*\.end\s*$", "", src, flags=re.M | re.I).rstrip()
         ctl = [".control", "set filetype=binary", "run"]
+        if len({re.sub(r"\d+$", "", p) for p in plots}) > 1:
+            body, commands = meas_commands(body, plots)
+            ctl += commands
         for k, pl in enumerate(plots):
             ctl += [f"setplot {pl}", f"write {raw}"] + (["set appendwrite"] if k == 0 else [])
         if not plots:
@@ -372,7 +406,8 @@ def t_ngspice_run(a):
         r.append("files written:\n  " + "\n  ".join(made[:40]))
     r.append(f"--- log tail ---\n{tail(alltxt, int(a.get('tail_lines') or 40))}")
     bad = code != 0 or bool(errors and not meas and not made)
-    return {"text": "\n".join(r), "is_error": bad}
+    return {"text": "\n".join(r), "is_error": bad, "metrics": meas, "log": log, "raw": raw,
+            "failed": failed + [f"{n}: no result" for n in silent], "errors": errors}
 
 
 # ---------------------------------------------------------------- waveform files
@@ -1543,7 +1578,7 @@ def main():
     except Exception as ex:
         import traceback
         res = {"text": f"{type(ex).__name__}: {ex}\n{tail(traceback.format_exc(), 12)}", "is_error": True}
-    res["text"] = clip(res.get("text", ""))
+    res = {"text": clip(res.get("text", "")), "images": res.get("images"), "is_error": bool(res.get("is_error"))}
     if text_mode:
         print(res["text"])
         head = res["text"].split("\n--- ")[0].splitlines()

@@ -388,7 +388,9 @@ def t_op_report(a):
         if m:
             notes.append(msg or m.group(0).strip())
     out += [f"note: {n}" for n in notes]
-    return {"text": "\n".join(out)}
+    # an off device has no margin worth the name: count it as cut off by its missing overdrive
+    marg = [min(r["margin"], r["vgs"] - r["vth"]) if r["region"] == "off" else r["margin"] for r in mos]
+    return {"text": "\n".join(out), "metrics": {"sat_margin": min(marg)} if marg else {}}
 
 
 # ---------------------------------------------------------------- gm/Id sizing
@@ -703,15 +705,15 @@ def split_sweeps(p):
     return out
 
 
-def wave_plots(path):
-    """Waveform file -> [{name, complex, x, xname, data}] with lower-case vector names."""
+def wave_plots(path, op=False):
+    """Waveform file -> [{name, complex, x, xname, data}] with lower-case vector names. op: operating points too."""
     import numpy as np
     if path.lower().endswith(".raw"):
         out = []
         for p in read_raw(path):
             xname = p["order"][0]
             x = np.real(p["data"][xname.lower()])
-            if p["complex"] or len(x) > 1 or "operating" not in p["name"].lower():
+            if op or p["complex"] or len(x) > 1 or "operating" not in p["name"].lower():
                 out.append({"name": p["name"], "complex": p["complex"], "x": x, "xname": xname, "data": p["data"]})
         if not out:
             raise Fail(f"{path} holds only an operating point: use op_report")
@@ -820,6 +822,8 @@ def m_ac(a, x, y, p):
                f"{eng(f[0], 'Hz')}" +
                ("" if flat else f" (not flat there: {slope:+.1f} dB/dec, start the sweep lower)") +
                (", inverting (180 deg removed from the phase below)" if inv else ""))
+    num_ = p["num"]
+    num_.update(gain_db=float(db[0]), peak_db=float(db[k]))
     if db[k] - db[0] > 0.1:
         out.append(f"peak: {db[k]:.2f} dB at {eng(f[k], 'Hz')} ({db[k] - db[0]:.2f} dB above the low-frequency gain)")
     ref = db[0] if lowpass else db[k]
@@ -827,6 +831,8 @@ def m_ac(a, x, y, p):
     lo = [c for c, d in xlog(f, db, ref - 3.0103, True) if not lowpass and c < f[k]]
     if lo:
         out.append(f"lower f-3dB: {eng(lo[-1], 'Hz')} (relative to the peak)")
+    if hi and (flat or not lowpass):
+        num_["f3db"] = hi[0]
     if lowpass and not flat:
         out.append("f-3dB: not defined, the gain is not flat at the sweep start")
     else:
@@ -836,6 +842,7 @@ def m_ac(a, x, y, p):
     if uni:
         fu = uni[0]
         pm = [180 + at(np.log10(f), phn, math.log10(c)) for c in uni]
+        num_.update(ugf=fu, pm=min(pm))
         out.append(f"unity-gain frequency: {eng(fu, 'Hz')}")
         out.append(f"phase margin: {pm[0]:.1f} deg" + ("  -> UNSTABLE in unity feedback" if pm[0] <= 0 else "") +
                    f" (phase at unity gain {pm[0] - 180:.1f} deg)")
@@ -844,11 +851,12 @@ def m_ac(a, x, y, p):
                 f"{eng(c, 'Hz')} (PM {q:.1f} deg)" for c, q in zip(uni[:5], pm)) + "; the lowest margin decides")
         cr = [c for c, _ in xlog(f, phn, -180.0, False) if c > f[kr]]
         if cr:
-            gm = -at(np.log10(f), db, math.log10(cr[0]))
+            gm = num_["gm_db"] = -at(np.log10(f), db, math.log10(cr[0]))
             out.append(f"gain margin: {gm:.2f} dB (phase reaches -180 deg at {eng(cr[0], 'Hz')})")
         else:
             out.append(f"gain margin: infinite in this sweep (phase stays above -180 deg, minimum {phn.min():.1f} deg)")
         if flat and hi:
+            num_["gbw"] = float(mag[0] * hi[0])
             out.append(f"gain-bandwidth product: {eng(mag[0] * hi[0], 'Hz')}")
         out.append("margins hold only if this vector is a loop gain or an open-loop response with unity feedback")
     else:
@@ -902,8 +910,12 @@ def m_step(a, x, y, p):
            f"{eng(float(np.max(np.abs(np.gradient(y, x)))), '')}/s maximum",
            f"overshoot: {max(0.0, float(u.max()) - 1) * 100:.2f} %" +
            (f", preshoot {-float(u.min()) * 100:.2f} %" if u.min() < -0.005 else "")]
+    p["num"].update(initial=init, final=final, rise=t90 - t10, slew=0.6 * abs(d) / (t80 - t20),
+                    overshoot_pct=max(0.0, float(u.max()) - 1) * 100)
     if a.get("input") or a.get("t0") is not None:
         t50 = next((t for t, s in crossings(x, u, 0.5) if s > 0), None)
+        if t50 is not None:
+            p["num"]["delay"] = t50 - ref
         out.append(f"delay to 50 %: {eng(t50 - ref, 's')} from {how}")
     if k >= len(x) - 2 or x[k] > x[-1] - 0.05 * span:
         out.append(f"settling to {tol * 100:g} %: NOT settled in the window")
@@ -912,6 +924,7 @@ def m_step(a, x, y, p):
     else:
         lv = 1 + tol if u[k] > 1 else 1 - tol
         ts = x[k] + (lv - u[k]) / (u[k + 1] - u[k]) * (x[k + 1] - x[k]) if len(outside) else x[0]
+        p["num"]["settling"] = float(ts - ref)
         out.append(f"settling to {tol * 100:g} %: {eng(ts - ref, 's')} from {how}")
     return out, notes
 
@@ -940,6 +953,7 @@ def m_osc(a, x, y, p):
            (f"; cycle-to-cycle {eng(float(np.sqrt(np.mean(np.diff(per) ** 2))), 's')} rms" if len(per) > 1 else ""),
            f"duty cycle: {np.mean(high) * f0 * 100:.2f} % above {lv:.5g}",
            f"amplitude: {pp:.5g} peak-to-peak ({y.min():.5g} .. {y.max():.5g})"]
+    p["num"].update(freq=float(f0), pp=pp, duty_pct=float(np.mean(high) * f0 * 100), jitter=float(per.std()))
     n = max(1, len(per) // 5)
     drift = float(per[-n:].mean() / per[:n].mean() - 1)
     swing = [float(np.ptp(y[(x >= s) & (x <= s + 1.5 / f0)])) for s in (x[0], x[-1] - 1.5 / f0)]
@@ -1061,6 +1075,10 @@ def m_spectrum(a, x, y, p):
            f"FFT: {n} points at {eng(fs, 'S/s')}, {cyc:.6g} periods, bin {eng(df, 'Hz')}, "
            f"{'coherent, no window' if coherent else '4-term Blackman-Harris window (not coherent)'}, band "
            f"{eng(lo, 'Hz')} .. {eng(min(hi, fs / 2), 'Hz')}"]
+    p["num"].update(fundamental=float(f0), amplitude=math.sqrt(2 * sig), sndr_db=sndr, enob=(sndr - 1.7609) / 6.0206,
+                    snr_db=rel(float(left.sum())), sfdr_db=rel(float(acc[ks])))
+    if harm:
+        p["num"]["thd_db"] = -rel(hp)
     if not uniform and a.get("fs") is None:
         notes.append("resampled from the solver's non-uniform time steps (cubic): below about -80 dBc the numbers show "
                      "solver tolerance, not the circuit, unless the run used a small fixed max step and reltol <= 1e-5")
@@ -1097,6 +1115,8 @@ def m_noise(a, x, y, p):
     out = [f"integrated noise {eng(lo, 'Hz')} .. {eng(hi, 'Hz')}: {eng(math.sqrt(tot), unit + 'rms')}",
            "spot noise: " + ", ".join(f"{eng(math.sqrt(math.exp(at(lf, lp, math.log(q)))), unit + '/rtHz')} at "
                                       f"{eng(q, 'Hz')}" for q in spots if f[0] * 0.999 <= q <= f[-1] * 1.001)]
+    p["num"].update(rms=math.sqrt(tot), **{f"spot_{q:g}": math.sqrt(math.exp(at(lf, lp, math.log(q)))) for q in spots
+                                           if f[0] * 0.999 <= q <= f[-1] * 1.001})
     cum = np.cumsum(seg)
     k = int(np.searchsorted(cum, tot / 2))
     out.append(f"half of the noise power lies below {eng(float(ff[min(k + 1, len(ff) - 1)]), 'Hz')}")
@@ -1131,6 +1151,8 @@ def m_delay(a, x, y, p):
         raise Fail(f"no edge of {a['to']} follows an edge of {a['signal']} before the next one")
     nm = {1: "rise", -1: "fall"}
     out = []
+    p["num"].update(delay=float(np.mean([t for v in res.values() for t in v])),
+                    delay_max=float(max(t for v in res.values() for t in v)))
     for (d, e), v in res.items():
         out.append(f"{a['signal']} {nm[d]} -> {a['to']} {nm[e]}: {eng(float(np.mean(v)), 's', 5)} mean of {len(v)}" +
                    (f" (min {eng(min(v), 's', 5)}, max {eng(max(v), 's', 5)})" if len(v) > 1 else ""))
@@ -1140,11 +1162,14 @@ def m_delay(a, x, y, p):
 
 def m_stats(a, x, y, p):
     import numpy as np
+    p["num"].update(min=float(y.min()), max=float(y.max()), pp=float(np.ptp(y)), first=float(y[0]), last=float(y[-1]))
     if len(x) < 2:
+        p["num"].update(avg=float(y[0]))
         return [f"single point: {y[0]:.8g}"], []
     T = x[-1] - x[0]
     avg = float(np.trapezoid(y, x) / T)
     ms = float(np.sum(np.diff(x) * (y[:-1] ** 2 + y[:-1] * y[1:] + y[1:] ** 2) / 3) / T)
+    p["num"].update(avg=avg, rms=math.sqrt(ms))
     return [f"min {y.min():.6g} at {eng(float(x[y.argmin()]))}, max {y.max():.6g} at {eng(float(x[y.argmax()]))}, "
             f"peak-to-peak {np.ptp(y):.6g}",
             f"average {avg:.6g}, rms {math.sqrt(ms):.6g}, rms without the average "
@@ -1162,7 +1187,7 @@ def t_measure_waveform(a):
     kind = str(a.get("kind") or "").lower()
     if kind not in KINDS:
         raise Fail(f"kind must be one of {', '.join(KINDS)}")
-    plots = wave_plots(path)
+    plots = wave_plots(path, kind == "stats" and str(a.get("plot") or "").lower().startswith("op"))
     sig = a.get("signal") or ("onoise_spectrum" if kind == "noise" else None)
     if not sig:
         raise Fail("give signal. Available: " + "; ".join(
@@ -1194,11 +1219,11 @@ def t_measure_waveform(a):
         if len(w) != 2 or None in w or not w[0] < w[1]:
             raise Fail("window must be [start, stop] in seconds (or Hz), start < stop")
         sel &= (x >= w[0]) & (x <= w[1])
-    if sel.sum() < 2:
+    if sel.sum() < (1 if len(x) == 1 and kind == "stats" else 2):
         raise Fail(f"{int(sel.sum())} points in the window; the data runs from {x[0]:g} to {x[-1]:g}")
     if len(x) > 1 and np.any(np.diff(x[sel]) < 0):
         raise Fail(f"{p['xname']} is not increasing (several sweeps in one plot?): give window=[start, stop]")
-    p = dict(p, sel=sel)
+    p = dict(p, sel=sel, num={})
     out, notes = KINDS[kind](a, x[sel], y[sel], p)
     sweeps = [i for i, q in enumerate(plots) if "[sweep " in q["name"]]
     if "[sweep " in p["name"] and a.get("plot") in (None, ""):
@@ -1207,7 +1232,8 @@ def t_measure_waveform(a):
     head = f"{kind} of {sig}" + (f" / {a['ref']}" if a.get("ref") else "") + \
         f"   ({os.path.basename(path)}, plot '{p['name']}', {int(sel.sum())} points, " \
         f"{eng(float(x[sel][0]))} .. {eng(float(x[sel][-1]))})"
-    return {"text": "\n".join([head] + ["  " + ln for ln in out] + [f"note: {n}" for n in notes])}
+    return {"text": "\n".join([head] + ["  " + ln for ln in out] + [f"note: {n}" for n in notes]),
+            "metrics": p["num"]}
 
 
 # ---------------------------------------------------------------- Xyce

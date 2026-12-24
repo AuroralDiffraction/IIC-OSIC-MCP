@@ -66,6 +66,10 @@ Other MCP clients (Cursor, Windsurf, Gemini CLI, Cline: `mcpServers` JSON; VS Co
 | `IIC_DISPLAY` | `:1` | X display inside the container |
 | `IIC_XVFB` | `1` | start a headless Xvfb on `IIC_DISPLAY` when no X server is there |
 | `IIC_XVFB_SIZE` | `2552x1308x24` | Xvfb screen size |
+| `IIC_SIM_SLOTS` | cores − 2 | simulations at once (read when the manager starts) |
+| `IIC_SIM_DIR` | `/foss/designs/.mcp_sims` | results of `sim_*` and `study_*`; agents with the same folder share a manager |
+| `IIC_WAIT_S` | by client | longest `sim_wait` per call: 3000 s for Claude Code, 50 s for others |
+| `IIC_AGENT` | client name and process | owner name shown to other agents |
 | `IIC_QUIET` | `1` | sets `IIC_OSIC_TOOLS_QUIET=1`, removing the `[INFO] Final PATH…` banner from every result |
 
 ## Tool behaviour
@@ -83,6 +87,7 @@ Other MCP clients (Cursor, Windsurf, Gemini CLI, Cline: `mcpServers` JSON; VS Co
 | `screenshot` | ImageMagick `import`, else `xwd`+`convert`, else Pillow `ImageGrab` | the 2026.11 image has Pillow, not ImageMagick |
 | `tool_guide` | reads `tool_catalog.json` on the host | works without a running container |
 | native tools (`pdk_info` … `coverage_report`) | `docker exec … bash -lc '<pdk switch>; exec python3 /tmp/iic_mcp/eda_<hash>/eda_helper.py <tool> <base64 JSON>'` | the helper prints one `@@IIC_RESULT@@{json}` line (text, images, is_error); `background=true` runs the same command through `start_job` with `--text`; `librelane_run` is a `start_job` of `librelane --manual-pdk …`. Reference: `native-tools.md` |
+| `sim_*`, `study_*` | `docker exec … eda_simd.py`, which talks to the manager over a socket in `/tmp/iic_sim_<uid>_<hash>/` | the first call starts the manager; if it cannot start, runs are launched directly. One detached runner process per simulation, so results survive a crash of the manager. Results: `.mcp_sims/`. `sim_wait` sends progress notifications and can be cancelled |
 
 PDK switching: the container's `sak-pdk` is an alias for `source sak-pdk-script.sh`. That script's
 exit status is meaningless (its last line is `[ -n "$GF_PDK_OPTION" ] && echo …`), so the server checks

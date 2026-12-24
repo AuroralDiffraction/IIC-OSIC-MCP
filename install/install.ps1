@@ -89,7 +89,8 @@ if (-not $Py) {
 Say (T 'python: {0}' 'Python\uff1a{0}' @($Py))
 
 # --- docker
-function Test-Docker { try { docker info --format '{{.ServerVersion}}' *> $null; return $LASTEXITCODE -eq 0 } catch { return $false } }
+# Continue: under Stop, Windows PowerShell 5.1 turns a mere warning on stderr into an exception
+function Test-Docker { $ErrorActionPreference = 'Continue'; try { docker info --format '{{.ServerVersion}}' *> $null; return $LASTEXITCODE -eq 0 } catch { return $false } }
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     Warn (T 'Docker is not installed.' 'Docker \u672a\u5b89\u88c5\u3002')
     if ($DryRun) { Warn (T '(dry run) would offer: irm https://osic.tools/install.ps1 | iex' '\uff08\u6f14\u7ec3\uff09\u5c06\u63d0\u4f9b\u8fd0\u884c\uff1airm https://osic.tools/install.ps1 | iex') }
@@ -114,22 +115,28 @@ if ($Here -and (Test-Path (Join-Path $Here 'setup.py')) -and -not $env:IIC_MCP_F
     $Src = Split-Path $Here -Parent
     Say (T 'using the local repository {0}' '\u4f7f\u7528\u672c\u5730\u4ed3\u5e93 {0}' @($Src))
 } else {
-    $Src = $Dest
-    if (Test-Path (Join-Path $Dest '.git')) {
-        Say (T 'updating {0}' '\u6b63\u5728\u66f4\u65b0 {0}' @($Dest))
-        git -C $Dest fetch -q --depth 1 origin $Ref; if ($LASTEXITCODE -eq 0) { git -C $Dest checkout -q FETCH_HEAD }
+    # a dry run works on a temporary copy and leaves $Dest alone
+    $Src = if ($DryRun) { Join-Path $env:TEMP "iic-osic-mcp-preview-$PID" } else { $Dest }
+    if (Test-Path (Join-Path $Src '.git')) {
+        Say (T 'updating {0}' '\u6b63\u5728\u66f4\u65b0 {0}' @($Src))
+        if (git -C $Src status --porcelain) {   # e.g. setup.py of another clone copied its server here
+            Warn (T 'local changes in {0} are kept in git stash' '{0} \u4e2d\u7684\u672c\u5730\u4fee\u6539\u5df2\u4fdd\u5b58\u5230 git stash' @($Src))
+            git -C $Src -c user.name=iic-osic-mcp -c user.email=installer@localhost stash push -q -u
+        }
+        git -C $Src fetch -q --depth 1 origin $Ref; if ($LASTEXITCODE -eq 0) { git -C $Src checkout -q FETCH_HEAD }
+        if ($LASTEXITCODE -ne 0) { Warn (T 'update failed, using the existing copy' '\u66f4\u65b0\u5931\u8d25\uff0c\u4f7f\u7528\u73b0\u6709\u526f\u672c') }
     } elseif (Get-Command git -ErrorAction SilentlyContinue) {
-        Say (T 'cloning {0} ({1}) into {2}' '\u6b63\u5728\u628a {0}\uff08{1}\uff09\u514b\u9686\u5230 {2}' @($RepoUrl, $Ref, $Dest))
-        if (Test-Path $Dest) { Rename-Item $Dest "$Dest.old.$([DateTimeOffset]::Now.ToUnixTimeSeconds())" }
-        git clone -q --depth 1 --branch $Ref $RepoUrl $Dest
+        Say (T 'cloning {0} ({1}) into {2}' '\u6b63\u5728\u628a {0}\uff08{1}\uff09\u514b\u9686\u5230 {2}' @($RepoUrl, $Ref, $Src))
+        if (Test-Path $Src) { Rename-Item $Src "$Src.old.$([DateTimeOffset]::Now.ToUnixTimeSeconds())" }
+        git clone -q --depth 1 --branch $Ref $RepoUrl $Src
     } else {
-        Say (T 'downloading {0} ({1}) into {2}' '\u6b63\u5728\u628a {0}\uff08{1}\uff09\u4e0b\u8f7d\u5230 {2}' @($RepoUrl, $Ref, $Dest))
+        Say (T 'downloading {0} ({1}) into {2}' '\u6b63\u5728\u628a {0}\uff08{1}\uff09\u4e0b\u8f7d\u5230 {2}' @($RepoUrl, $Ref, $Src))
         $zip = Join-Path $env:TEMP 'iic-osic-mcp.zip'; $tmp = Join-Path $env:TEMP 'iic-osic-mcp-src'
         Invoke-WebRequest "$RepoUrl/archive/$Ref.zip" -OutFile $zip -UseBasicParsing
         if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
         Expand-Archive $zip $tmp
-        if (Test-Path $Dest) { Rename-Item $Dest "$Dest.old.$([DateTimeOffset]::Now.ToUnixTimeSeconds())" }
-        Move-Item (Get-ChildItem $tmp | Select-Object -First 1).FullName $Dest
+        if (Test-Path $Src) { Rename-Item $Src "$Src.old.$([DateTimeOffset]::Now.ToUnixTimeSeconds())" }
+        Move-Item (Get-ChildItem $tmp | Select-Object -First 1).FullName $Src
         Remove-Item $zip, $tmp -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

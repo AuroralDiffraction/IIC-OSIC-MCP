@@ -1,6 +1,6 @@
 ---
 name: iic-osic-tools
-description: "Drive the open-source IC design tools in the user's IIC-OSIC-TOOLS Docker container through the iic-osic-tools MCP server (45 native tools such as pdk_info, gmid_lookup, ngspice_run, op_report, measure_waveform, klayout_drc, klayout_lvs, magic_extract, layout_render, verilog_sim, cocotb_run, formal_verify, equiv_check, sta_run, librelane_run, plus run_command and jobs) for agentic analog, digital, RF and mixed-signal IC design on open PDKs (sky130A, gf180mcuD, ihp-sg13g2, ihp-sg13cmos5l, ics55, asap7). Covers PDK selection, simulation, layout and analog layout practice with a checklist for judging a layout, DRC, LVS, parasitic extraction, RTL simulation, synthesis and LibreLane RTL-to-GDS. Use it whenever the user mentions IIC-OSIC-TOOLS, an open PDK or one of these tools, asks to design, simulate, lay out or verify a circuit or chip with open-source tools, or needs the MCP connection set up. Examples: iic-osic-analog-flow, iic-osic-digital-flow."
+description: "Drive the open-source IC design tools in the user's IIC-OSIC-TOOLS Docker container through the iic-osic-tools MCP server (53 native tools such as pdk_info, gmid_lookup, ngspice_run, op_report, measure_waveform, klayout_drc, klayout_lvs, magic_extract, layout_render, verilog_sim, cocotb_run, formal_verify, equiv_check, sta_run, librelane_run, plus run_command and jobs) for agentic analog, digital, RF and mixed-signal IC design on open PDKs (sky130A, gf180mcuD, ihp-sg13g2, ihp-sg13cmos5l, ics55, asap7). Covers PDK selection, simulation, layout and analog layout practice with a checklist for judging a layout, DRC, LVS, parasitic extraction, RTL simulation, synthesis and LibreLane RTL-to-GDS. Use it whenever the user mentions IIC-OSIC-TOOLS, an open PDK or one of these tools, asks to design, simulate, lay out or verify a circuit or chip with open-source tools, or needs the MCP connection set up. Sizing and sweeps: iic-osic-sim-daemon. Examples: iic-osic-analog-flow, iic-osic-digital-flow."
 ---
 
 # Open-source IC design in IIC-OSIC-TOOLS via MCP
@@ -32,7 +32,7 @@ The tools appear as `…iic-osic-tools__<tool>` (in a cloud session linked to th
 |---|---|---|
 | `environment(pdk?)` | session start, after a container restart | cheap |
 | `run_command(command, workdir?, timeout_s?, pdk?, std_cell_library?)` | anything that finishes in < ~2 min | login shell; output clipped to 30 kB; relays may time out at ~140 s whatever `timeout_s` says |
-| `start_job(name, command, workdir?, pdk?)` | LibreLane runs, corner sweeps, Monte Carlo, post-layout sims, anything long | command stored verbatim in a script (no extra quoting); log `/foss/designs/.mcp_jobs/<name>/log.txt` ends with `DONE rc=N` |
+| `start_job(name, command, workdir?, pdk?)` | LibreLane runs, anything long (simulations: `sim_submit`) | command stored verbatim in a script (no extra quoting); log `/foss/designs/.mcp_jobs/<name>/log.txt` ends with `DONE rc=N` |
 | `job_status(name?, tail_lines?)` | poll a job; list all jobs | `running` / `done rc=N` / `died` (container restarted or host slept) |
 | `stop_job(name)` | kill a job's whole process group | |
 | `write_file(path, content, append?)` | sources, netlists, configs, scripts | relative paths are under `/foss/designs`; text only |
@@ -41,7 +41,7 @@ The tools appear as `…iic-osic-tools__<tool>` (in a cloud session linked to th
 | `launch_gui(command, workdir?, pdk?)` | *showing* xschem, KLayout, magic, GTKWave | detached; a headless Xvfb is started if needed |
 | `screenshot()` | capture that display | wait 1–2 s after `launch_gui` |
 
-**Native EDA tools (server 3.1).** Prefer these over hand-written scripts: each runs one program
+**Native EDA tools (server 3.2).** Prefer these over hand-written scripts: each runs one program
 in batch mode and returns a parsed digest, and pictures where useful. All take `workdir`, `pdk`,
 `std_cell_library`; the long ones take `background=true` (runs as a job). Details, argument lists,
 full analog/digital chains and how to read the verdicts: `references/native-tools.md`.
@@ -52,6 +52,7 @@ full analog/digital chains and how to read the verdicts: `references/native-tool
 | sizing | `gmid_lookup` (gm/Id tables, simulated W and fingers for a gm or current) |
 | schematic | `xschem_netlist` (simulation or LVS netlist), `xschem_export` (PNG/SVG/PDF) |
 | simulation | `ngspice_run` (errors, every `.meas`, raw file with all plots), `xyce_run` (cross-check, harmonic balance), `op_report` (region and margin of every transistor), `measure_waveform` (gain, GBW, PM, settling, jitter, THD, noise), `plot_waveforms` (raw/VCD/CSV → PNG, `db()`, `ph()`, `a-b`), `veriloga_compile` |
+| many simulations | `sim_submit`, `sim_wait`, `sim_status`, `sim_results`, `sim_stop` (background queue, parallel, calls you back), `study_start`, `study_status`, `study_update` (automatic sizing to specs): skill `iic-osic-sim-daemon` |
 | layout checks | `klayout_drc` (PDK sign-off decks), `magic_drc`, `gdscheck_drc` (fast), `layout_render`, `layout_info`, `gds_diff` |
 | LVS / PEX / ERC | `magic_extract` (lvs / pex / rcx) + `netgen_lvs`, `klayout_lvs` (IHP, gf180, ics55, asap7), `erc_check`, `parasitic_report` (per-net C, matched-pair symmetry), `kpex_extract` |
 | block to chip | `macro_export` (LEF, blackbox, liberty for LibreLane), `gds_fill` |
@@ -70,7 +71,7 @@ Ground rules, each learned the hard way:
    override it). Pass `pdk=` on every call that depends on it, or source a project `env.sh` at the
    top of the command. `pdk=` does exactly what `sak-pdk` does (sets `PDK PDKPATH
    STD_CELL_LIBRARY SPICE_USERINIT_DIR KLAYOUT_PATH`, and `GF_PDK_OPTION` for gf180).
-2. **Long work goes through `start_job`**, then `job_status` every 20–60 s (inside one
+2. **Long work goes through `start_job`** (simulations: `sim_submit`, which queues them and calls you back), then `job_status` every 20–60 s (inside one
    `run_command` you may also loop: `for i in $(seq 1 20); do grep -q DONE log && break; sleep 5; done`).
    A `run_command` that timed out may still be running: check `pgrep -af '[n]gspice'` before
    starting it again. Jobs die if the container restarts or the PC sleeps; after a pause, check

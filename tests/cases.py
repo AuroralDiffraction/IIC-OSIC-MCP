@@ -228,6 +228,12 @@ CASES = [
     # analog
     ("op_report", [r"^[67] of 7|6 of 6 MOSFETs saturated", r"xm1\b.*sat"], False, 0, {"netlist": "ota.spice", **IHP}),
     ("op_report", [r"triode", r"xm2|xm4"], False, 0, {"netlist": "ota_triode.spice", **IHP}),
+    # ngspice alone evaluates .meas only for the last analysis of a deck
+    ("ngspice_run", [r"f3 = 159\d\d\d", r"vend = 0?\.63|vend = 6\.3\d*e-01"], False, 0, {"netlist_text":
+        "* rc\nv1 in 0 dc 0 ac 1 pulse(0 1 0 1p 1p 1 2)\nr1 in out 1k\nc1 out 0 1n\n.ac dec 50 1k 100meg\n"
+        ".meas ac f3 when vdb(out)=-3.0103\n.tran 10n 3u\n.meas tran vend find v(out) at=1u\n.end\n"}),
+    ("ngspice_run", [r"plots: op1, ac1"], False, 0, {"raw": f"{W}/opac.raw", "netlist_text":
+        "* div\nv1 a 0 2 ac 1\nr1 a b 1k\nr2 b 0 3k\n.op\n.ac dec 5 1 1k\n.end\n"}),
     ("op_report", [r"no operating point|unknown"], True, 0, {"netlist": "ota_nolib.spice", **IHP}),
     ("gmid_lookup", [r"sg13_lv_nmos w=", r"\b15\b"], False, 0, {"gm_id": [15], "id": 2e-5, "l_um": [0.5], **IHP}),
     ("gmid_lookup", [r"not reachable"], True, 0, {"gm_id": [60], "l_um": [0.5], **IHP}),

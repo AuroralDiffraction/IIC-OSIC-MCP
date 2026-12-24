@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+- `study_update` answers with the known points judged by the new specs. It used to print the old verdict above the new table,
+  and `sim_wait` with `until="specs_met"` could return on it.
+- Result tables with more than 14 metrics name the ones they leave out.
+- `launch_gui` opens Qt programs such as KLayout on the container's X display when WSLg sets `WAYLAND_DISPLAY`. They went to the
+  Wayland desktop, and `screenshot` was black.
+- Installer: updating `~/.iic-osic-mcp` works when it has local changes (they go to `git stash`); it used to stay on the old
+  version. A running container is preferred to starting a second one. `--client none` copies the server, as documented.
+  `--dry-run` leaves the clone alone. A failed container setup gives exit code 1. Docker warnings (Windows PowerShell 5.1),
+  UTF-8 output on Windows and JSON configs with a BOM no longer break it.
+- `tests/test_search.py` runs one math thread per worker: 22 s instead of more than 10 minutes on 28 cores.
+
+## 3.2.0 (2026-12-23): background simulations and automatic sizing
+- A simulation manager in the container: `sim_submit` queues any number of runs (parameter sets, corners) and returns at
+  once, `sim_wait` returns when they finish, `sim_status`, `sim_results`, `sim_stop`. Runs go in parallel up to the CPU and
+  memory limit, one thread each, in turns between agents. Every run is its own process: results survive a crash of the
+  manager, and interrupted runs are repeated after a restart of the container.
+- The first call starts the manager. If it cannot start, runs are launched directly within the same limits.
+- `study_start`, `study_status`, `study_update`: search for sizes that meet the specs in the worst corner, then improve an
+  objective. Methods: random exploration, Bayesian (one model per metric), CMA-ES, local tuning with sensitivities, and `auto`,
+  which chains them and compares topologies.
+- `ngspice_run` now evaluates the `.meas` lines of every analysis. ngspice itself drops all but those of the last one,
+  without a message.
+- The plugin declares its MCP server in `plugin.json` instead of `.mcp.json`. Opening this repository in Claude Code
+  no longer replaces an installed `iic-osic-tools` server with an entry that only works inside a plugin.
+- New skill `iic-osic-sim-daemon`. New environment variables: `IIC_SIM_SLOTS`, `IIC_SIM_DIR`, `IIC_WAIT_S`, `IIC_AGENT`.
+
 ## 3.1.0 (2026-12-23): 29 more native tools and a catalog of the image
 - Orientation: `tool_guide` searches a catalog of the programs installed in IIC-OSIC-TOOLS 2026.11, with command lines
   that were run in the container and the pitfalls found; `pdk_info` reads model includes, devices, cells, layers and

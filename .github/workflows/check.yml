@@ -12,7 +12,7 @@ jobs:
         run: python -m compileall -q server skills install tests
       - name: Validate JSON
         run: |
-          for f in .claude-plugin/*.json .mcp.json server/*.json $(find skills -name '*.json' ! -name '*.template.json'); do python -m json.tool "$f" > /dev/null || exit 1; done
+          for f in .claude-plugin/*.json server/*.json $(find skills -name '*.json' ! -name '*.template.json'); do python -m json.tool "$f" > /dev/null || exit 1; done
       - name: Shell syntax
         run: |
           for f in install/install.sh $(find skills -name '*.sh'); do bash -n "$f" || exit 1; done
@@ -33,7 +33,7 @@ jobs:
               d = yaml.safe_load(fm)   # strict YAML: an unquoted ': ' in a value fails here (and in pi)
               assert d["name"] == p.parent.name and len(d["description"]) <= 1024, p
           print("front matter parses as strict YAML")
-          for d in ["iic-osic-tools", "iic-osic-analog-flow", "iic-osic-digital-flow"]:
+          for d in ["iic-osic-tools", "iic-osic-sim-daemon", "iic-osic-analog-flow", "iic-osic-digital-flow"]:
               s = pathlib.Path(f"skills/{d}/SKILL.md").read_text()
               m = re.match(r"^---\nname: (\S+)\ndescription: (.+?)\n---\n", s, re.S)
               assert m and m.group(1) == d, f"bad front matter in {d}"
@@ -50,7 +50,8 @@ jobs:
                    tool_guide pdk_info op_report gmid_lookup measure_waveform xyce_run veriloga_compile klayout_lvs gds_diff \
                    gdscheck_drc kpex_extract gds_fill erc_check macro_export sta_run fpga_build sparam_report fit_lumped \
                    inductance_extract capacitance_extract riscv_run formal_verify equiv_check cdc_check sv_lint cocotb_run \
-                   vhdl_sim hdl_convert coverage_report; do
+                   vhdl_sim hdl_convert coverage_report sim_submit sim_wait sim_status sim_results sim_stop \
+                   study_start study_status study_update; do
             grep -q "\"$t\"" out.jsonl || { echo "missing $t"; exit 1; }; done
       - name: Container helper (offline parts)
         run: |
@@ -66,6 +67,8 @@ jobs:
           err = open("/tmp/err.txt").read()
           missing = [t for t in m.NATIVE_TOOLS if t not in err and t != "librelane_run"]
           assert not missing, missing
+          import eda_simd
+          assert set(m.SIM_TOOLS) <= set(eda_simd.TOOLS), set(m.SIM_TOOLS) - set(eda_simd.TOOLS)
           assert len(m.INSTRUCTIONS) < 4096
           PY
       - name: Installer dry run

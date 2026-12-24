@@ -1,7 +1,7 @@
 {
   "name": "iic-osic-mcp",
   "displayName": "IIC-OSIC-TOOLS MCP: open-source IC design",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "MCP server + skills that connect Claude to the IIC-OSIC-TOOLS container for agentic, full-workflow analog, digital and mixed-signal IC design with open-source tools (xschem, ngspice, Xyce, magic, KLayout, netgen, LibreLane/OpenROAD, Yosys, Verilator) and open PDKs (sky130A, gf180mcuD, ihp-sg13g2, ihp-sg13cmos5l, ics55, asap7). Includes worked examples: a UART taken from RTL to a sign-off-clean GDS with LibreLane, and telescopic and folded-cascode OTAs taken to RC-extracted verification, each with an IEEE report.",
   "author": {
     "name": "AuroralDiffraction",
@@ -10,6 +10,12 @@
   "homepage": "https://github.com/AuroralDiffraction/IIC-OSIC-MCP",
   "repository": "https://github.com/AuroralDiffraction/IIC-OSIC-MCP",
   "license": "MIT",
+  "mcpServers": {
+    "iic-osic-tools": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/iic_osic_mcp.py"]
+    }
+  },
   "keywords": ["mcp", "ic-design", "eda", "iic-osic-tools", "open-pdk", "sky130", "gf180mcu", "ihp-sg13g2",
                "analog", "digital", "librelane", "openroad", "ngspice", "xschem", "magic", "klayout", "netgen"]
 }

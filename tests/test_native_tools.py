@@ -24,17 +24,20 @@ SERVER = Path(__file__).resolve().parent.parent / "server" / "iic_osic_mcp.py"
 
 
 class Mcp:
-    def __init__(self):
-        env = {**os.environ, "IIC_WORKDIR": W}
+    def __init__(self, client="test", **env):
+        env = {**os.environ, "IIC_WORKDIR": W, **env}
         self.p = subprocess.Popen([sys.executable, str(SERVER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, env=env)
-        self.n, self.lock, self.waiting = 0, threading.Lock(), {}
+        self.n, self.lock, self.waiting, self.beats = 0, threading.Lock(), {}, []
         threading.Thread(target=self.reader, daemon=True).start()
-        self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+        self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": client}})
 
     def reader(self):
         for line in self.p.stdout:
             msg = json.loads(line)
+            if "id" not in msg:
+                self.beats.append(msg["params"])
+                continue
             ev, box = self.waiting.pop(msg["id"])
             box.append(msg)
             ev.set()
@@ -53,7 +56,7 @@ class Mcp:
             raise RuntimeError(box[0]["error"])
         return box[0]["result"]
 
-    def call(self, name, **args):
+    def call(self, name, /, **args):
         r = self.rpc("tools/call", {"name": name, "arguments": args})
         text = "\n".join(c["text"] for c in r["content"] if c["type"] == "text")
         return text, bool(r["isError"]), sum(c["type"] == "image" for c in r["content"])
@@ -72,6 +75,19 @@ def run_case(m, c):
     if images is not None and nimg != images:
         why.append(f"{nimg} images, expected {images}")
     return not why, "; ".join(why) + "\n" + text if why else text, time.time() - t0
+
+
+def gui_case(m):
+    """launch_gui must open its window on the X display that screenshot captures, not on the host's Wayland desktop."""
+    # KLayout does not exit on SIGTERM, hence KILL
+    t0, name = time.time(), f"gui_{os.getpid()}.gds"
+    m.call("run_command", command=f"cp nand.gds {name}", workdir=W)
+    text, err, _ = m.call("launch_gui", command=f"exec timeout -s KILL 60 klayout -e {name}", workdir=W, pdk="ihp-sg13g2")
+    if not err:
+        text, _, _ = m.call("run_command", command=f"for i in $(seq 40); do xwininfo -root -tree | grep -F {name} && break; "
+                            f"sleep 0.5; done; pkill -9 -f '[k]layout -e {name}'", workdir=W)
+    ok = not err and f"{name} [" in text
+    return ok, text if ok else "no KLayout window on the X display\n" + text, time.time() - t0
 
 
 def main():
@@ -94,11 +110,18 @@ def main():
             print(f"{'ok  ' if ok else 'FAIL'} {c[0]:18s} {dt:6.1f} s  {brief}")
             if a.v or not ok:
                 print("      " + info[:3500].replace("\n", "\n      "))
+    total = len(todo)
+    if re.search(a.k, "launch_gui"):
+        ok, info, dt = gui_case(m)
+        total, bad = total + 1, bad + (not ok)
+        print(f"{'ok  ' if ok else 'FAIL'} {'launch_gui':18s} {dt:6.1f} s  window on the X display")
+        if a.v or not ok:
+            print("      " + info[:3500].replace("\n", "\n      "))
     known = {t["name"] for t in m.rpc("tools/list")["tools"]}
     unknown = {c[0] for c in CASES} - known
     if unknown:
         sys.exit(f"cases for tools the server does not list: {sorted(unknown)}")
-    print(f"{len(todo) - bad} of {len(todo)} cases passed")
+    print(f"{total - bad} of {total} cases passed")
     sys.exit(1 if bad else 0)
 
 

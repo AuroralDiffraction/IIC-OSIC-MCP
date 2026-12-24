@@ -46,12 +46,12 @@ Xyce tb.cir                                    # Xyce: SPICE dialect differences
 - Models: the per-PDK includes in `pdks.md`; `SPICE_USERINIT_DIR` must point at the PDK's ngspice
   folder (the PDK switch sets it), or OSDI models (IHP, asap7) are not loaded.
 - Corners: switch the `.lib` section (tt/ss/ff/sf/fs or mos_tt…), temperature (`.temp`) and supply.
-  45 combinations (5 process × 3 V × 3 T) run in a few minutes for an OTA: use `start_job`.
+  45 combinations (5 process × 3 V × 3 T) run in a few minutes for an OTA: use `sim_submit` with `corners`.
 - Monte Carlo: sky130 and gf180 have mismatch/statistical sections; IHP has `*_mismatch.lib` /
   `*_stat.lib` files. Loop in a `.control` block with `reset`/`alter` or run N netlists in parallel.
 - Measure with `measure_waveform` (gain, GBW, phase margin, settling, noise, THD), or `meas`/`wrdata`
   into files and a small Python table for sweeps.
-- Parallel ngspice runs: set `num_threads=1` for each (`troubleshooting.md`, "PDK and environment").
+- Many runs in parallel: `sim_submit`. Sizing to specs: `study_start`. See the skill `iic-osic-sim-daemon`.
 
 ## 4. Layout
 - **Scripted magic** (sky130, gf180; works for IHP too): PDK device generators

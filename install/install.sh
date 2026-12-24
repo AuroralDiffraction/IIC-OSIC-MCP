@@ -101,18 +101,23 @@ if [ -f "$(dirname "${BASH_SOURCE[0]:-$0}")/setup.py" ] && [ -z "${IIC_MCP_FORCE
   say "$(t "using the local repository $SRC" "使用本地仓库 $SRC")"
 else
   SRC="$DEST"
-  if [ -d "$DEST/.git" ]; then
+  [ "$dry" = 1 ] && SRC="$(mktemp -d)/iic-osic-mcp"     # a dry run works on a temporary copy and leaves $DEST alone
+  if [ -d "$DEST/.git" ] && [ "$dry" = 0 ]; then
     say "$(t "updating $DEST" "正在更新 $DEST")"
+    if [ -n "$(git -C "$DEST" status --porcelain)" ]; then   # e.g. setup.py of another clone copied its server here
+      warn "$(t "local changes in $DEST are kept in git stash" "$DEST 中的本地修改已保存到 git stash")"
+      git -C "$DEST" -c user.name=iic-osic-mcp -c user.email=installer@localhost stash push -q -u || true
+    fi
     git -C "$DEST" fetch -q --depth 1 origin "$REF" && git -C "$DEST" checkout -q FETCH_HEAD || warn "$(t "update failed, using the existing copy" "更新失败，使用现有副本")"
   elif command -v git >/dev/null 2>&1; then
-    say "$(t "cloning $REPO_URL ($REF) into $DEST" "正在把 $REPO_URL（$REF）克隆到 $DEST")"
-    rm -rf "$DEST.tmp"
-    git clone -q --depth 1 --branch "$REF" "$REPO_URL" "$DEST.tmp" || { warn "$(t "git clone failed" "git clone 失败")"; exit 1; }
-    [ -d "$DEST" ] && mv "$DEST" "$DEST.old.$(date +%s)"; mv "$DEST.tmp" "$DEST"
+    say "$(t "cloning $REPO_URL ($REF) into $SRC" "正在把 $REPO_URL（$REF）克隆到 $SRC")"
+    rm -rf "$SRC.tmp"
+    git clone -q --depth 1 --branch "$REF" "$REPO_URL" "$SRC.tmp" || { warn "$(t "git clone failed" "git clone 失败")"; exit 1; }
+    [ -d "$SRC" ] && mv "$SRC" "$SRC.old.$(date +%s)"; mv "$SRC.tmp" "$SRC"
   else
-    say "$(t "downloading $REPO_URL ($REF) into $DEST" "正在把 $REPO_URL（$REF）下载到 $DEST")"
+    say "$(t "downloading $REPO_URL ($REF) into $SRC" "正在把 $REPO_URL（$REF）下载到 $SRC")"
     tmp=$(mktemp -d); curl -fsSL "$REPO_URL/archive/$REF.tar.gz" | tar xz -C "$tmp"
-    [ -d "$DEST" ] && mv "$DEST" "$DEST.old.$(date +%s)"; mv "$tmp"/* "$DEST"; rmdir "$tmp"
+    [ -d "$SRC" ] && mv "$SRC" "$SRC.old.$(date +%s)"; mv "$tmp"/* "$SRC"; rmdir "$tmp"
   fi
 fi
 

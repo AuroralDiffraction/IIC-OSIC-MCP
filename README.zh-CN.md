@@ -32,9 +32,10 @@
 
 ```
 AI 助手 / 编程智能体（任意 MCP 客户端）
-   │  MCP: 45 个原生 EDA 工具  pdk_info · gmid_lookup · ngspice_run · op_report · measure_waveform
+   │  MCP: 53 个原生 EDA 工具  pdk_info · gmid_lookup · ngspice_run · op_report · measure_waveform
    │       klayout_drc · klayout_lvs · magic_extract · parasitic_report · layout_render · macro_export
    │       verilog_sim · cocotb_run · formal_verify · equiv_check · yosys_synth · librelane_run · sta_run …
+   │       sim_submit · sim_wait · study_start   后台仿真、自动确定尺寸
    │       shell 与文件     environment · run_command · start_job · job_status
    │       write_file · read_file · view_image · launch_gui · screenshot
    ▼
@@ -188,7 +189,7 @@ IIC_PDK = "sky130A"
   `pi` 或 `omp` 代替 `agents`：它们也会读取 `~/.agents/skills`，两处都装的话每个技能会加载两次。其他文件夹：
   `--skills-path DIR`。
 - 支持上传技能的应用（例如 claude.ai / Claude Desktop 的 Settings → Capabilities → Skills）：上传
-  `dist/iic-osic-tools.skill`、`dist/iic-osic-analog-flow.skill` 和 `dist/iic-osic-digital-flow.skill`
+  `dist/iic-osic-tools.skill`、`dist/iic-osic-sim-daemon.skill`、`dist/iic-osic-analog-flow.skill` 和 `dist/iic-osic-digital-flow.skill`
   （由安装程序或 `python install/package_skill.py` 生成的 zip 文件）。
 - 不支持技能的工具：在项目规则或自定义指令（`AGENTS.md`、`.cursor/rules`、`GEMINI.md`、Copilot 指令等）中
   指向 `skills/iic-osic-tools/SKILL.md`，或者粘贴它的前两节。服务器在连接时也会向每个客户端发送简短的使用说明，
@@ -262,6 +263,7 @@ IIC_PDK = "sky130A"
 | 技能 | 内容 |
 |---|---|
 | [`iic-osic-tools`](skills/iic-osic-tools/SKILL.md) | 通用技能：MCP 工具的用法（原生工具参考）、PDK 选择以及各 PDK 的模型引用方式（在 2026.11 上测试过）、模拟和数字流程要点、LibreLane、混合信号集成、**模拟版图指南**（匹配、共质心、dummy 器件、WPE/LOD、对称布线、保护环、电迁移/IR 压降、天线效应）及评判版图质量的检查清单、故障排查 |
+| [`iic-osic-sim-daemon`](skills/iic-osic-sim-daemon/SKILL.md) | 后台批量仿真和自动确定器件尺寸：参数扫描、工艺角、参数范围、搜索方法、结果评判、多个智能体共用、连接失败时的处理 |
 | [`iic-osic-analog-flow`](skills/iic-osic-analog-flow/SKILL.md) | **模拟流程示例**：sky130A 上的运放和 OTA，从 gm/Id 尺寸设计到 RC 寄生提取后的验证和 IEEE 报告，附经过调试的工具包脚本（设计、仿真套件、原理图生成、带布线器的版图生成、诊断、报告模板） |
 | [`iic-osic-digital-flow`](skills/iic-osic-digital-flow/SKILL.md) | **数字流程示例**：在 sky130A 上用 LibreLane 把 Verilog RTL 实现为通过签核的 GDS，附经过调试的工具包脚本（lint + 自检仿真、门级仿真、配置模板、时序诊断、多工艺角时序收敛、版图渲染、VCD 波形图、报告模板） |
 
@@ -313,11 +315,12 @@ tests/                         原生工具的实机测试（需要正在运行�
 install/                       install.sh、install.ps1（一行安装）、setup.py（快速 / --interactive /
                                --print-config）、package_skill.py、deploy_kit.py
 skills/iic-osic-tools/         通用技能（+ 参考：原生工具、容器、PDK、模拟、版图指南、数字、故障排查）
+skills/iic-osic-sim-daemon/    后台仿真和自动确定尺寸
 skills/iic-osic-analog-flow/   模拟流程示例（工具包、报告模板、参考设计）
 skills/iic-osic-digital-flow/  数字流程示例（工具包、报告模板、UART 参考设计）
 docs/examples/                 uart/、telescopic-ota/、folded-cascode-opamp/：详细说明和报告
 docs/assets/                   README 横幅（make_banner.py 用 UART 版图渲染生成）
-.claude-plugin/, .mcp.json     Claude Code 插件和插件市场清单
+.claude-plugin/                Claude Code 插件和插件市场清单
 ```
 
 ## 许可
