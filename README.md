@@ -360,6 +360,25 @@ docs/assets/                   README banner and figures, with the scripts that 
 .claude-plugin/                Claude Code plugin + marketplace manifests
 ```
 
+## Citation
+If you use this project in your work, please cite it:
+
+```bibtex
+@misc{yao_iic_osic_mcp,
+  author       = {Yao, Zhiyuan},
+  title        = {{IIC-OSIC-MCP}: an {MCP} server and agent skills for {IC} design in {IIC-OSIC-TOOLS}},
+  year         = {2026},
+  howpublished = {Zenodo},
+  note         = {Version 3.2.1},
+  doi          = {10.5281/zenodo.25585879},
+  url          = {https://doi.org/10.5281/zenodo.25585879}
+}
+```
+
+Set the version in `note` to the one you used. The DOI covers all versions; each release also has its own on
+[Zenodo](https://doi.org/10.5281/zenodo.25585879). Please also cite IIC-OSIC-TOOLS and the EDA programs and PDKs you used
+(see [Credits](#credits)).
+
 ## Credits
 **This project** wrote the MCP server and its 63 tools (`server/`), the simulation manager and the sizing search built
 on the libraries below, the installers, the skills and the example designs.

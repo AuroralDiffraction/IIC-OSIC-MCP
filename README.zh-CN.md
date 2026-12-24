@@ -348,6 +348,25 @@ docs/assets/                   README 横幅和插图，以及生成它们的脚
 .claude-plugin/                Claude Code 插件和插件市场清单
 ```
 
+<a id="citation"></a>
+## 引用
+如果你在工作中使用了本项目，请引用：
+
+```bibtex
+@misc{yao_iic_osic_mcp,
+  author       = {Yao, Zhiyuan},
+  title        = {{IIC-OSIC-MCP}: an {MCP} server and agent skills for {IC} design in {IIC-OSIC-TOOLS}},
+  year         = {2026},
+  howpublished = {Zenodo},
+  note         = {Version 3.2.1},
+  doi          = {10.5281/zenodo.25585879},
+  url          = {https://doi.org/10.5281/zenodo.25585879}
+}
+```
+
+请把 `note` 中的版本改为你使用的版本。该 DOI 涵盖所有版本；每个发布版本在
+[Zenodo](https://doi.org/10.5281/zenodo.25585879) 上另有自己的 DOI。也请引用 IIC-OSIC-TOOLS 以及你用到的 EDA 程序和 PDK（见[致谢](#credits)）。
+
 <a id="credits"></a>
 ## 致谢
 **本项目**编写了 MCP 服务器及其 63 个工具（`server/`）、仿真管理器和基于下列库的尺寸搜索、安装程序、技能以及示例设计。
